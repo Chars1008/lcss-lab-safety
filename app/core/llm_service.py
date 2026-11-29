@@ -436,3 +436,118 @@ class LocalLLMService:
             if own_client:
                 http.close()
         return result
+
+    def consolidate_supplier_sds(
+        self,
+        base_sds: SDSPayload,
+        supplier_texts: list[tuple[str, str]],
+        language: str = "zh-TW",
+        client: Optional[httpx.Client] = None,
+    ) -> SDSPayload:
+        """Consolidate multiple vendor SDS PDF texts into a single unified SDSPayload via Ollama.
+
+        Preserves deterministic safety identifiers (CAS, GHS pictograms, H/P codes, signal word).
+        Takes the most protective/conservative safety guidance when vendors differ.
+        """
+        if not self.enabled or not supplier_texts:
+            return base_sds
+
+        lang_note = "English" if language == "en" else "Traditional Chinese (繁體中文)"
+        max_chars_each = max(1800, 9000 // max(1, len(supplier_texts)))
+        vendor_blocks: list[str] = []
+        for idx, (vendor_name, raw_text) in enumerate(supplier_texts, 1):
+            snippet = (raw_text or "").strip()[:max_chars_each]
+            vendor_blocks.append(f"--- Vendor SDS #{idx}: {vendor_name} ---\n{snippet}")
+
+        target_fields = [
+            "supplier_info",
+            "recommended_use",
+            "synonyms",
+            "concentration_pct",
+            "first_aid_ingestion",
+            "first_aid_inhalation",
+            "first_aid_eye",
+            "first_aid_skin",
+            "first_aid_symptoms",
+            "first_aid_physician_note",
+            "fire_extinguishing_media",
+            "fire_special_hazards",
+            "fire_procedures",
+            "release_cleanup",
+            "handling_notes",
+            "storage_notes",
+            "twa",
+            "stel",
+            "ppe_hands",
+            "ppe_respiratory",
+            "phys_appearance",
+            "phys_odor",
+            "phys_melting_point",
+            "phys_boiling_point",
+            "phys_ph",
+            "phys_density",
+            "phys_solubility",
+            "materials_to_avoid",
+            "tox_ld50",
+            "tox_chronic",
+            "eco_toxicity",
+            "disposal_methods",
+            "un_number",
+            "transport_hazard_class",
+            "erg_guide",
+        ]
+
+        prompt = (
+            "You are a chemical safety specialist. Consolidate the following supplier SDS documents "
+            f"for {base_sds.name_en or base_sds.name_zh} (CAS: {base_sds.cas_number}) into ONE unified SDS.\n"
+            "Rules:\n"
+            f"1. Write all values in {lang_note}.\n"
+            "2. When suppliers differ on hazards, PPE, exposure limits, or first-aid, choose the most protective/conservative information and reconcile physical properties.\n"
+            "3. For supplier_info, list all consolidated vendor names.\n"
+            "4. Output ONLY a valid JSON object containing any of these keys (omit unknown keys or use empty string):\n"
+            f"{json.dumps(target_fields)}\n\n"
+            + "\n\n".join(vendor_blocks)
+        )
+
+        own_client = client is None
+        http = client or httpx.Client(
+            timeout=httpx.Timeout(connect=10.0, read=max(self.timeout, 180.0), write=30.0, pool=10.0)
+        )
+        try:
+            self.last_error = ""
+            payload_json: dict[str, Any] = {
+                "model": self.model,
+                "prompt": prompt,
+                "format": "json",
+                "stream": False,
+                "think": False,
+                "keep_alive": "10m",
+                "options": {"num_ctx": 8192},
+            }
+            resp = http.post(f"{self.host}/api/generate", json=payload_json)
+            if resp.status_code == 500:
+                payload_json["options"] = {"num_ctx": 4096, "num_gpu": 0}
+                resp = http.post(f"{self.host}/api/generate", json=payload_json)
+            if resp.status_code != 200:
+                self.last_error = f"Ollama HTTP {resp.status_code}: {resp.text[:200]}"
+                return base_sds
+            parsed = self._extract_json_dict(resp.json().get("response", ""))
+            if not parsed:
+                self.last_error = "Ollama 回傳內容非有效 JSON 格式"
+                return base_sds
+
+            updates: dict[str, Any] = {}
+            for k in target_fields:
+                val = parsed.get(k)
+                if isinstance(val, str) and val.strip() and val.strip() not in ("N/A", "Unknown", "－"):
+                    updates[k] = val.strip()
+            if not updates:
+                return base_sds
+            updates["data_source"] = f"OLLAMA_MERGED_{len(supplier_texts)}_SDS"
+            return base_sds.model_copy(update=updates)
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            self.last_error = f"Ollama 連線失敗：{exc}"
+            return base_sds
+        finally:
+            if own_client:
+                http.close()

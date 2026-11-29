@@ -264,9 +264,19 @@ class SDSView(QWidget):
         self.import_pdf_btn.clicked.connect(self._on_import_supplier_pdf)
         self.llm_btn = QPushButton("Ollama 中英翻譯")
         self.llm_btn.clicked.connect(self._on_llm_polish)
+        self.consolidate_btn = QPushButton("Ollama 彙整多廠牌 SDS")
+        self.consolidate_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold; padding: 6px;")
+        self.consolidate_btn.clicked.connect(self._on_consolidate_vendor_sds)
 
         btn_row.addWidget(self.lang_combo)
-        for b in (self.save_btn, self.export_sds_btn, self.export_lbl_btn, self.import_pdf_btn, self.llm_btn):
+        for b in (
+            self.save_btn,
+            self.export_sds_btn,
+            self.export_lbl_btn,
+            self.import_pdf_btn,
+            self.llm_btn,
+            self.consolidate_btn,
+        ):
             btn_row.addWidget(b)
         layout.addLayout(btn_row)
 
@@ -602,6 +612,115 @@ class SDSView(QWidget):
         self.status_lbl.setText(f"Ollama 翻譯發生錯誤：{msg}")
         QMessageBox.warning(self, "Ollama 翻譯失敗", msg)
 
+    def _on_consolidate_vendor_sds(self) -> None:
+        payload = self._collect_payload()
+        if payload is None or self._current_chem_id is None:
+            return
+        if not self.llm_service.enabled:
+            if self._ui_lang == "en":
+                QMessageBox.information(self, "Ollama Disabled", "Please enable Local LLM (Ollama) in Settings first.")
+            else:
+                QMessageBox.information(self, "Ollama 未啟用", "請先於「系統設定」啟用 Local LLM（Ollama）。")
+            return
+
+        with self.db.get_session() as session:
+            archived_docs = LCSSRepository(session).list_sds_documents(self._current_chem_id)
+
+        pdf_paths: list[Path] = []
+        existing_archived = [Path(d.file_path) for d in archived_docs if Path(d.file_path).exists()]
+        use_archived = False
+        if existing_archived:
+            if self._ui_lang == "en":
+                ans = QMessageBox.question(
+                    self,
+                    "Merge Vendor SDS PDFs",
+                    f"Use {len(existing_archived)} archived supplier PDF(s) for consolidation?\n(Choose 'No' to select multiple PDF files)",
+                )
+            else:
+                ans = QMessageBox.question(
+                    self,
+                    "彙整多廠牌 SDS",
+                    f"目前已有 {len(existing_archived)} 份已歸檔原廠 PDF，是否直接彙整這些檔案？\n（選「否」可另行選取多份不同廠商 SDS PDF）",
+                )
+            if ans == QMessageBox.StandardButton.Yes:
+                use_archived = True
+                pdf_paths = existing_archived
+
+        if not use_archived:
+            title = "Select Multiple Vendor SDS PDFs" if self._ui_lang == "en" else "選取多間廠商的原廠 SDS PDF（可多選）"
+            src_paths, _ = QFileDialog.getOpenFileNames(self, title, "", "PDF Files (*.pdf)")
+            if not src_paths:
+                return
+            sds_files_dir = Path(self.settings.sds_files_dir)
+            sds_files_dir.mkdir(parents=True, exist_ok=True)
+            with self.db.get_session() as session:
+                repo = LCSSRepository(session)
+                for src in src_paths:
+                    dest = sds_files_dir / f"{payload.cas_number}_{Path(src).name}"
+                    if Path(src).resolve() != dest.resolve():
+                        shutil.copy2(src, dest)
+                    repo.add_sds_document(self._current_chem_id, str(dest))
+                    pdf_paths.append(dest)
+            self._refresh_archived_pdfs(self._current_chem_id)
+
+        supplier_texts: list[tuple[str, str]] = []
+        for p in pdf_paths:
+            try:
+                txt = self.pdf_parser.extract_text(p, max_pages=10)
+                if txt:
+                    supplier_texts.append((p.stem, txt))
+            except Exception:
+                continue
+
+        if not supplier_texts:
+            if self._ui_lang == "en":
+                QMessageBox.warning(self, "No Text Extracted", "Could not extract text from the selected PDFs.")
+            else:
+                QMessageBox.warning(self, "無法擷取文字", "所選 PDF 無法擷取文字（可能為純掃描影像檔）。")
+            return
+
+        target_lang = self.lang_combo.currentData() or self._ui_lang
+        self.consolidate_btn.setEnabled(False)
+        self.status_lbl.setText(
+            f"Consolidating {len(supplier_texts)} vendor SDS PDFs via Ollama ({self.llm_service.model})..."
+            if self._ui_lang == "en"
+            else f"正在透過 Ollama ({self.llm_service.model}) 彙整 {len(supplier_texts)} 份廠商 SDS PDF..."
+        )
+        worker = AsyncWorker(
+            self.llm_service.consolidate_supplier_sds,
+            payload,
+            supplier_texts,
+            target_lang,
+        )
+        worker.signals.finished.connect(self._on_consolidate_done)
+        worker.signals.error.connect(self._on_consolidate_error)
+        self.thread_pool.start(worker)
+
+    def _on_consolidate_done(self, updated: SDSPayload) -> None:
+        self.consolidate_btn.setEnabled(True)
+        self._populate_form(updated)
+        if self._current_chem_id is not None:
+            with self.db.get_session() as session:
+                LCSSRepository(session).update_chemical_sds(
+                    self._current_chem_id, updated.model_dump(mode="json")
+                )
+        self.reload_chemicals()
+        if self.llm_service.last_error:
+            self.status_lbl.setText(f"Ollama 彙整失敗：{self.llm_service.last_error}")
+            QMessageBox.warning(self, "Ollama", self.llm_service.last_error)
+        else:
+            self.status_lbl.setText(
+                f"Consolidated vendor SDS saved ({updated.data_source})."
+                if self._ui_lang == "en"
+                else f"已完成多廠牌 SDS 彙整並儲存（{updated.data_source}）。"
+            )
+
+    def _on_consolidate_error(self, err: str) -> None:
+        self.consolidate_btn.setEnabled(True)
+        msg = err.splitlines()[0]
+        self.status_lbl.setText(f"Ollama 彙整錯誤：{msg}")
+        QMessageBox.warning(self, "Ollama", msg)
+
     def _on_enrich_online(self) -> None:
         if self._current_payload is None or self._current_chem_id is None:
             return
@@ -699,6 +818,7 @@ class SDSView(QWidget):
             self.export_lbl_btn.setText("Export GHS Label PDF")
             self.import_pdf_btn.setText("Archive & Parse Supplier PDF")
             self.llm_btn.setText("Ollama Translate")
+            self.consolidate_btn.setText("Ollama Merge Vendor SDS")
             if "所有自動生成之 SDS" in self.status_lbl.text():
                 self.status_lbl.setText("Note: Auto-generated SDS follows 16-section GHS format and is marked as an internal compiled reference.")
         else:
@@ -765,6 +885,7 @@ class SDSView(QWidget):
             self.export_lbl_btn.setText("匯出瓶身 GHS 標籤 PDF")
             self.import_pdf_btn.setText("歸檔並解析原廠 PDF")
             self.llm_btn.setText("Ollama 中英翻譯")
+            self.consolidate_btn.setText("Ollama 彙整多廠牌 SDS")
             if "Auto-generated SDS" in self.status_lbl.text():
                 self.status_lbl.setText("提示：所有自動生成之 SDS 皆符合台灣 16 大項表格規範並標註「系統彙整內部參考版」。")
 

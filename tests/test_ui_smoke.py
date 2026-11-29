@@ -309,3 +309,43 @@ def test_sds_language_sync_and_dated_safetydata_export(qtbot, tmp_path, monkeypa
     win.settings_view._export_json()
     expected_name = f"{datetime.now().strftime('%Y%m%d')}safetydata.json"
     assert captured["default_path"].endswith(expected_name)
+    assert win.sds_view.consolidate_btn.text() == "Ollama Merge Vendor SDS"
+
+
+def test_consolidate_multi_vendor_sds_llm():
+    import json
+    import httpx
+    import respx
+    from app.core.llm_service import LocalLLMService
+
+    resolver = ChemResolver()
+    base_sds = resolver.resolve_offline("7647-01-0", language="en").sds_payload
+    llm = LocalLLMService(enabled=True)
+
+    with respx.mock:
+        respx.post("http://localhost:11434/api/generate").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "response": json.dumps(
+                        {
+                            "supplier_info": "Sigma-Aldrich; Merck; Thermo Fisher",
+                            "ppe_hands": "Viton or butyl rubber gloves (>= 0.5 mm)",
+                            "storage_notes": "Store in corrosion-proof acid cabinet with secondary containment.",
+                        }
+                    )
+                },
+            )
+        )
+        merged = llm.consolidate_supplier_sds(
+            base_sds,
+            [
+                ("Sigma_HCl.pdf", "Section 8 PPE: Viton gloves. Section 7: Acid cabinet."),
+                ("Merck_HCl.pdf", "Section 8 PPE: Butyl rubber >=0.5mm. Section 7: Secondary containment."),
+            ],
+            language="en",
+        )
+        assert merged.cas_number == "7647-01-0"
+        assert "Sigma-Aldrich" in merged.supplier_info
+        assert "Viton" in merged.ppe_hands
+        assert merged.data_source == "OLLAMA_MERGED_2_SDS"
