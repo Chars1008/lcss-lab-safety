@@ -216,7 +216,7 @@ class CompatibilityEngine:
             ("強鹼/鹼類", ("強鹼", "鹼", "alkali", "strong base"), ("RG08",), (), ()),
             ("強氧化劑", ("氧化劑", "oxidiz", "peroxide", "過氧化物"), ("RG02", "RG09", "RG16", "RG17"), ("GHS03",), ()),
             ("還原劑", ("還原劑", "reduc"), ("RG19",), (), ()),
-            ("水/潮氣", ("水", "water", "moisture"), ("RG20",), (), ("H260", "EUH014")),
+            ("水/潮氣", ("水分", "潮氣", "潮濕", "遇水", "與水", "水氣", "moisture", "humidity", "contact with water"), ("RG20",), (), ("H260", "EUH014")),
         ]
 
         hits: list[str] = []

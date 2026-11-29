@@ -94,3 +94,28 @@ def test_phenol_plus_ethanol_must_be_compatible():
         },
     )
     assert issue.level == CompatibilityLevel.COMPATIBLE
+
+
+def test_glycerol_plus_dmso_must_be_compatible():
+    from app.core.chem_resolver import ChemResolver
+    engine = CompatibilityEngine()
+    resolver = ChemResolver()
+    glycerol = resolver.resolve_offline("56-81-5")
+    dmso = resolver.resolve_offline("67-68-5")
+    assert glycerol is not None and dmso is not None
+
+    issue = engine.check_pair(
+        {
+            "cas_number": glycerol.cas_number,
+            "name_zh": glycerol.name_zh,
+            "ghs_pictograms": glycerol.ghs_pictograms,
+            "sds_json": glycerol.sds_payload.model_dump(),
+        },
+        {
+            "cas_number": dmso.cas_number,
+            "name_zh": dmso.name_zh,
+            "ghs_pictograms": dmso.ghs_pictograms,
+            "sds_json": dmso.sds_payload.model_dump(),
+        },
+    )
+    assert issue.level == CompatibilityLevel.COMPATIBLE
