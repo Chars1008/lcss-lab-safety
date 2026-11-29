@@ -19,6 +19,6 @@ Else
     ElseIf fso.FileExists(pythonExe) Then
         shell.Run """" & pythonExe & """ """ & mainPy & """", 0, False
     Else
-        MsgBox "找不到虛擬環境執行檔 (.venv\Scripts\pythonw.exe)，請重新執行安裝程式。", 16, "GLCSS 啟動失敗"
+        MsgBox "Virtual environment executable not found (.venv\Scripts\pythonw.exe). Please re-run the GLCSS installer.", 16, "GLCSS Launch Failed"
     End If
 End If
