@@ -18,6 +18,9 @@ UninstallDisplayName=勤思實驗室藥品安全管理系統(GLCSS)
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[Tasks]
+Name: "installollama"; Description: "Install Ollama (Local AI) and download recommended model gemma4:e2b"; GroupDescription: "Optional Local AI (Ollama not detected):"; Flags: unchecked; Check: not IsOllamaInstalled
+
 [Files]
 Source: "..\*"; DestDir: "{app}"; Excludes: ".venv,.venv\*,__pycache__,__pycache__\*,*.pyc,.pytest_cache,.pytest_cache\*,.git,.git\*,dist,dist\*,storage,storage\*,config,config\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -27,7 +30,24 @@ Name: "{group}\解除安裝 GLCSS"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\勤思實驗室藥品安全管理系統(GLCSS)"; Filename: "wscript.exe"; Parameters: """{app}\installer\launch.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\data\icons\app_icon.ico"
 
 [Run]
-Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\installer\bootstrap.ps1"" -InstallDir ""{app}"""; StatusMsg: "正在建立獨立 Python 虛擬環境與安裝依賴..."; Flags: waituntilterminated
+Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -File ""{app}\installer\bootstrap.ps1"" -InstallDir ""{app}""{code:GetOllamaFlag}"; StatusMsg: "Setting up isolated Python environment and dependencies..."; Flags: waituntilterminated
+
+[Code]
+function IsOllamaInstalled: Boolean;
+begin
+  Result :=
+    FileExists(ExpandConstant('{localappdata}\Programs\Ollama\ollama.exe')) or
+    FileExists(ExpandConstant('{pf}\Ollama\ollama.exe')) or
+    (FileSearch('ollama.exe', GetEnv('PATH')) <> '');
+end;
+
+function GetOllamaFlag(Param: String): String;
+begin
+  if WizardIsTaskSelected('installollama') then
+    Result := ' -InstallOllama'
+  else
+    Result := '';
+end;
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-ExecutionPolicy Bypass -WindowStyle Hidden -Command ""Remove-Item -Path '$env:USERPROFILE\Desktop\勤思實驗室藥品安全管理系統(GLCSS).lnk' -Force -ErrorAction SilentlyContinue"""; Flags: runhidden

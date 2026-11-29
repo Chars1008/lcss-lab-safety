@@ -5,7 +5,8 @@
     and creates Desktop / Start Menu shortcuts launching without a console window.
 #>
 param(
-    [string]$InstallDir = "$env:LOCALAPPDATA\LCSS"
+    [string]$InstallDir = "$env:LOCALAPPDATA\LCSS",
+    [switch]$InstallOllama
 )
 
 $ErrorActionPreference = "Stop"
@@ -69,5 +70,59 @@ $Shortcut.WorkingDirectory = $SourceRoot
 $Shortcut.IconLocation = (Join-Path $SourceRoot "data\icons\app_icon.ico")
 $Shortcut.Description = "勤思實驗室藥品安全管理系統(GLCSS)"
 $Shortcut.Save()
+
+# Step 5 (Optional): Install Ollama and pull gemma4:e2b if requested
+if ($InstallOllama) {
+    Write-Host "[5/5] 檢查與安裝 Ollama (Local AI) 與推薦模型 gemma4:e2b..." -ForegroundColor Yellow
+    try {
+        $OllamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+        if (-not $OllamaExe) {
+            $Candidate1 = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+            $Candidate2 = Join-Path $env:ProgramFiles "Ollama\ollama.exe"
+            if (Test-Path $Candidate1) { $OllamaExe = $Candidate1 }
+            elseif (Test-Path $Candidate2) { $OllamaExe = $Candidate2 }
+        }
+
+        if (-not $OllamaExe) {
+            Write-Host "  正在下載並安裝 Ollama..." -ForegroundColor Yellow
+            $OllamaSetup = Join-Path $env:TEMP "OllamaSetup.exe"
+            Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $OllamaSetup -UseBasicParsing
+            Start-Process -FilePath $OllamaSetup -ArgumentList "/VERYSILENT", "/NORESTART" -Wait
+            Remove-Item $OllamaSetup -Force -ErrorAction SilentlyContinue
+
+            $Candidate1 = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+            $Candidate2 = Join-Path $env:ProgramFiles "Ollama\ollama.exe"
+            if (Test-Path $Candidate1) { $OllamaExe = $Candidate1 }
+            elseif (Test-Path $Candidate2) { $OllamaExe = $Candidate2 }
+            else { $OllamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source }
+        }
+
+        if ($OllamaExe -and (Test-Path $OllamaExe)) {
+            Write-Host "  Ollama 就緒: $OllamaExe" -ForegroundColor Green
+            $OllamaUp = $false
+            try {
+                $null = Invoke-RestMethod -Uri "http://localhost:11434/api/tags" -TimeoutSec 2
+                $OllamaUp = $true
+            } catch {
+                $OllamaUp = $false
+            }
+            if (-not $OllamaUp) {
+                Start-Process -FilePath $OllamaExe -ArgumentList "serve" -WindowStyle Hidden
+                Start-Sleep -Seconds 3
+            }
+            Write-Host "  正在下載推薦模型 gemma4:e2b（可能需要數分鐘）..." -ForegroundColor Yellow
+            & $OllamaExe pull gemma4:e2b
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "  模型 gemma4:e2b 下載完成！" -ForegroundColor Green
+            } else {
+                Write-Warning "模型 gemma4:e2b 下載未完成，可稍後於終端機執行: ollama pull gemma4:e2b"
+            }
+        } else {
+            Write-Warning "Ollama 安裝後未找到執行檔，請手動至 https://ollama.com 安裝。"
+        }
+    } catch {
+        Write-Warning "自動安裝 Ollama 過程發生錯誤（不影響 GLCSS 主程式使用）: $_"
+    }
+}
 
 Write-Host "=== 安裝完成！可雙擊桌面捷徑啟動 LCSS ===" -ForegroundColor Green
