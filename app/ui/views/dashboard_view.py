@@ -80,7 +80,8 @@ class DashboardView(QWidget):
             cards_row.addWidget(c)
         layout.addLayout(cards_row)
 
-        layout.addWidget(QLabel("安全檢查警示明細（櫃位不相容衝突／櫃體屬性不符／管制藥品指引）："))
+        self.detail_title_lbl = QLabel("安全檢查警示明細（櫃位不相容衝突／櫃體屬性不符／管制藥品指引）：")
+        layout.addWidget(self.detail_title_lbl)
         self.alert_table = QTableWidget(0, 4)
         self.alert_table.setHorizontalHeaderLabels(["警示類型", "藥品／櫃位", "詳細說明", "安全指引建議"])
         self.alert_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -89,7 +90,28 @@ class DashboardView(QWidget):
 
         self.refresh()
 
+    def set_language(self, lang: str) -> None:
+        is_en = lang == "en"
+        self.title_lbl.setText("Safety Overview & Guidance" if is_en else "安全檢查與指引總覽")
+        self.refresh_btn.setText("Refresh" if is_en else "重新整理")
+        self.card_total.title_lbl.setText("Registered Chemicals" if is_en else "已建檔化學品數")
+        self.card_controlled.title_lbl.setText("Controlled / Prohibited" if is_en else "教師專管 / 禁用藥品")
+        self.card_locations.title_lbl.setText("Storage Cabinets" if is_en else "已設定安全櫃位數")
+        self.card_conflicts.title_lbl.setText("Cabinet Conflicts" if is_en else "櫃位安全衝突警示")
+        self.detail_title_lbl.setText(
+            "Safety Alerts (Cabinet Conflicts / Mismatched Cabinets / Controlled Chemicals):"
+            if is_en
+            else "安全檢查警示明細（櫃位不相容衝突／櫃體屬性不符／管制藥品指引）："
+        )
+        self.alert_table.setHorizontalHeaderLabels(
+            ["Alert Type", "Chemical / Cabinet", "Details", "Recommended Action"]
+            if is_en
+            else ["警示類型", "藥品／櫃位", "詳細說明", "安全指引建議"]
+        )
+        self.refresh()
+
     def refresh(self) -> None:
+        is_en = self.settings.ui_language == "en"
         rows: list[tuple[str, str, str, str]] = []
         with self.db.get_session() as session:
             repo = LCSSRepository(session)
@@ -115,8 +137,13 @@ class DashboardView(QWidget):
                     )
                     if not cab_res.compatible:
                         conflict_count += 1
-                        name = it.chemical.name_zh or it.chemical.name_en
-                        rows.append(("櫃體屬性不符", f"{loc.display_name} ({name})", cab_res.message_zh, "請移至符合屬性之藥品櫃"))
+                        name = (it.chemical.name_en or it.chemical.name_zh) if is_en else (it.chemical.name_zh or it.chemical.name_en)
+                        rows.append((
+                            "Cabinet Mismatch" if is_en else "櫃體屬性不符",
+                            f"{loc.display_name} ({name})",
+                            cab_res.message_zh,
+                            "Move to a matching cabinet type" if is_en else "請移至符合屬性之藥品櫃",
+                        ))
 
                 if len(items) < 2:
                     continue
@@ -135,20 +162,24 @@ class DashboardView(QWidget):
                     if issue.level == CompatibilityLevel.INCOMPATIBLE:
                         conflict_count += 1
                         rows.append((
-                            "櫃位不相容",
+                            "Incompatible" if is_en else "櫃位不相容",
                             f"{loc.display_name} ({issue.chem_a_name} × {issue.chem_b_name})",
                             issue.summary_zh,
-                            "禁止混放，請立即分櫃隔離",
+                            "Do NOT co-store; segregate immediately" if is_en else "禁止混放，請立即分櫃隔離",
                         ))
 
             for c in controlled:
-                label = "禁用藥品" if c.control_level == ControlLevel.PROHIBITED.value else "教師專管"
-                rows.append((
-                    label,
-                    f"{c.name_zh or c.name_en} ({c.cas_number})",
-                    "具高毒、致癌、爆炸或法規管制風險",
-                    "須上鎖專櫃管理並於操作前確認安全防護",
-                ))
+                if is_en:
+                    label = "Prohibited" if c.control_level == ControlLevel.PROHIBITED.value else "Teacher Only"
+                    cname = c.name_en or c.name_zh
+                    detail = "High toxicity, carcinogenic, explosive, or regulated hazard"
+                    rec = "Lock in dedicated cabinet; verify PPE before handling"
+                else:
+                    label = "禁用藥品" if c.control_level == ControlLevel.PROHIBITED.value else "教師專管"
+                    cname = c.name_zh or c.name_en
+                    detail = "具高毒、致癌、爆炸或法規管制風險"
+                    rec = "須上鎖專櫃管理並於操作前確認安全防護"
+                rows.append((label, f"{cname} ({c.cas_number})", detail, rec))
 
         self.card_total.set_value(len(chemicals))
         self.card_controlled.set_value(len(controlled))

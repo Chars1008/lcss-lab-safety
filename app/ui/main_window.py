@@ -10,7 +10,9 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidget,
     QMainWindow,
+    QPushButton,
     QStackedWidget,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -66,10 +68,16 @@ class MainWindow(QMainWindow):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
+        sidebar = QWidget()
+        sidebar.setFixedWidth(210)
+        sidebar.setStyleSheet("background: #1e293b;")
+        sidebar_layout = QVBoxLayout(sidebar)
+        sidebar_layout.setContentsMargins(0, 0, 0, 10)
+        sidebar_layout.setSpacing(6)
+
         self.nav_list = QListWidget()
-        self.nav_list.setFixedWidth(185)
         self.nav_list.setStyleSheet(
-            "QListWidget { background: #1e293b; color: #f8fafc; font-size: 11pt; border: none; padding-top: 10px; }"
+            "QListWidget { background: #1e293b; color: #f8fafc; font-size: 10.5pt; border: none; padding-top: 10px; }"
             "QListWidget::item { padding: 12px 14px; }"
             "QListWidget::item:selected { background: #2563eb; font-weight: bold; }"
         )
@@ -81,6 +89,23 @@ class MainWindow(QMainWindow):
             "🚨 緊急應變流程",
             "⚙️ 設定",
         ])
+        sidebar_layout.addWidget(self.nav_list, 1)
+
+        toggle_btn_style = (
+            "QPushButton { background: #334155; color: #f8fafc; border: 1px solid #475569; "
+            "border-radius: 4px; padding: 6px 10px; margin: 0 10px; font-size: 9.5pt; }"
+            "QPushButton:hover { background: #475569; }"
+        )
+        self.lang_toggle_btn = QPushButton()
+        self.lang_toggle_btn.setStyleSheet(toggle_btn_style)
+        self.lang_toggle_btn.clicked.connect(self._toggle_language)
+
+        self.theme_toggle_btn = QPushButton()
+        self.theme_toggle_btn.setStyleSheet(toggle_btn_style)
+        self.theme_toggle_btn.clicked.connect(self._toggle_theme)
+
+        sidebar_layout.addWidget(self.lang_toggle_btn)
+        sidebar_layout.addWidget(self.theme_toggle_btn)
 
         self.stack = QStackedWidget()
         self.dashboard_view = DashboardView(self.db, self.settings, self.compat_engine)
@@ -98,8 +123,6 @@ class MainWindow(QMainWindow):
             self.llm_service,
             on_locations_changed=self.inventory_view.reload_locations,
             on_data_imported=self._refresh_all_views,
-            on_theme_changed=lambda t: apply_theme(QApplication.instance(), t),
-            on_language_changed=lambda lang: apply_ui_language(self, lang),
         )
 
         for view in (
@@ -115,12 +138,37 @@ class MainWindow(QMainWindow):
         self.nav_list.currentRowChanged.connect(self._on_tab_changed)
         self.nav_list.setCurrentRow(0)
 
-        root_layout.addWidget(self.nav_list)
+        root_layout.addWidget(sidebar)
         root_layout.addWidget(self.stack, 1)
         self.setCentralWidget(central)
 
         apply_theme(QApplication.instance(), self.settings.ui_theme)
         apply_ui_language(self, self.settings.ui_language)
+        self._update_sidebar_toggle_labels()
+
+    def _update_sidebar_toggle_labels(self) -> None:
+        if self.settings.ui_language == "en":
+            self.lang_toggle_btn.setText("🌐 Language: EN → 中文")
+            self.theme_toggle_btn.setText(
+                "🌙 Theme: Dark" if self.settings.ui_theme == "dark" else "☀️ Theme: Light"
+            )
+        else:
+            self.lang_toggle_btn.setText("🌐 語言：繁中 → EN")
+            self.theme_toggle_btn.setText(
+                "🌙 背景：深色" if self.settings.ui_theme == "dark" else "☀️ 背景：淺色"
+            )
+
+    def _toggle_language(self) -> None:
+        self.settings.ui_language = "en" if self.settings.ui_language != "en" else "zh-TW"
+        self.settings.save()
+        apply_ui_language(self, self.settings.ui_language)
+        self._update_sidebar_toggle_labels()
+
+    def _toggle_theme(self) -> None:
+        self.settings.ui_theme = "dark" if self.settings.ui_theme != "dark" else "light"
+        self.settings.save()
+        apply_theme(QApplication.instance(), self.settings.ui_theme)
+        self._update_sidebar_toggle_labels()
 
     def _refresh_all_views(self) -> None:
         self.dashboard_view.refresh()

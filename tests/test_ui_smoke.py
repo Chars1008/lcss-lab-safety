@@ -203,28 +203,38 @@ def test_ui_language_dark_light_theme_and_storage_paths(qtbot, tmp_path, monkeyp
     qtbot.addWidget(win)
     sv = win.settings_view
 
-    # Switch UI language to English -> immediate update across all views
-    idx_en = sv.ui_lang_combo.findData("en")
-    sv.ui_lang_combo.setCurrentIndex(idx_en)
+    # Switch UI language to English via sidebar toggle button -> immediate update across all views
+    assert settings.ui_language == "zh-TW"
+    win.lang_toggle_btn.click()
+    assert settings.ui_language == "en"
     assert "GEMS Laboratory Chemical Safety System" in win.windowTitle()
     assert "Safety Overview" in win.nav_list.item(0).text()
     assert "Emergency Process" in win.nav_list.item(4).text()
     assert "Settings" in win.nav_list.item(5).text()
     assert win.dashboard_view.title_lbl.text() == "Safety Overview & Guidance"
     assert "Compatibility Check Matrix" in win.compatibility_view.title_lbl.text()
-    assert "Emergency Process" in win.emergency_view.title_lbl.text()
+    assert "Filter by Cabinet" in win.compatibility_view.cab_filter_lbl.text()
+    assert "Chemical Resolver" in win.inventory_view.right_box.title()
+    assert win.inventory_view.save_master_btn.text() == "Save Chemical Only"
+    assert win.sds_view.saved_box.title() == "Saved SDS List"
+    assert win.sds_view.save_btn.text() == "Save SDS Edits"
+    assert win.emergency_view.title_lbl.text() == "Emergency Process"
+    assert sv.lab_box.title().startswith("Lab Info")
+    assert sv.pref_box.title() == "Storage Paths"
 
-    # Switch back to zh-TW
-    idx_zh = sv.ui_lang_combo.findData("zh-TW")
-    sv.ui_lang_combo.setCurrentIndex(idx_zh)
+    # Switch back to zh-TW via sidebar toggle button
+    win.lang_toggle_btn.click()
+    assert settings.ui_language == "zh-TW"
     assert "安全檢查" in win.nav_list.item(0).text()
+    assert sv.pref_box.title() == "檔案位置設定"
 
-    # Switch theme to dark & back to light
-    idx_dark = sv.ui_theme_combo.findData("dark")
-    sv.ui_theme_combo.setCurrentIndex(idx_dark)
+    # Switch theme to dark & back to light via sidebar toggle button
+    assert settings.ui_theme == "light"
+    win.theme_toggle_btn.click()
+    assert settings.ui_theme == "dark"
     assert "#0f172a" in QApplication.instance().styleSheet()
-    idx_light = sv.ui_theme_combo.findData("light")
-    sv.ui_theme_combo.setCurrentIndex(idx_light)
+    win.theme_toggle_btn.click()
+    assert settings.ui_theme == "light"
     assert "#f8fafc" in QApplication.instance().styleSheet()
 
     # Verify path fields populated

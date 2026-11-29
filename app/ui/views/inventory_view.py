@@ -50,6 +50,7 @@ class InventoryView(QWidget):
         self.compat_engine = compat_engine
         self.thread_pool = QThreadPool.globalInstance()
         self._current_resolved: Optional[ResolvedChemical] = None
+        self._ui_lang: str = "zh-TW"
 
         main_layout = QHBoxLayout(self)
 
@@ -92,18 +93,18 @@ class InventoryView(QWidget):
         left_panel.addWidget(self.table)
 
         action_row = QHBoxLayout()
-        remove_btn = QPushButton("從櫃位移除選取紀錄")
-        remove_btn.clicked.connect(self._on_remove_placement)
-        clear_form_btn = QPushButton("清空右側表單 (手動新增)")
-        clear_form_btn.clicked.connect(self._clear_form)
-        action_row.addWidget(remove_btn)
-        action_row.addWidget(clear_form_btn)
+        self.remove_btn = QPushButton("從櫃位移除選取紀錄")
+        self.remove_btn.clicked.connect(self._on_remove_placement)
+        self.clear_form_btn = QPushButton("清空右側表單 (手動新增)")
+        self.clear_form_btn.clicked.connect(self._clear_form)
+        action_row.addWidget(self.remove_btn)
+        action_row.addWidget(self.clear_form_btn)
         action_row.addStretch(1)
         left_panel.addLayout(action_row)
         main_layout.addLayout(left_panel, 3)
 
         # Right: Chemical resolution + editable manual fields + cabinet safety placement check
-        right_box = QGroupBox("藥品解析／手動編輯與櫃位安全檢查")
+        self.right_box = QGroupBox("藥品解析／手動編輯與櫃位安全檢查")
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_inner = QWidget()
@@ -137,7 +138,7 @@ class InventoryView(QWidget):
         self.resolved_lbl.setWordWrap(True)
         right_layout.addWidget(self.resolved_lbl)
 
-        edit_form = QFormLayout()
+        self.edit_form = QFormLayout()
         self.edit_cas = QLineEdit()
         self.edit_name_zh = QLineEdit()
         self.edit_name_en = QLineEdit()
@@ -145,23 +146,26 @@ class InventoryView(QWidget):
         self.edit_smiles = QLineEdit()
         self.edit_smiles.editingFinished.connect(self._on_smiles_edited)
         self.edit_signal = QComboBox()
-        self.edit_signal.addItems(["無", "危險", "警告"])
+        self.edit_signal.addItem("無", "無")
+        self.edit_signal.addItem("危險", "危險")
+        self.edit_signal.addItem("警告", "警告")
         self.edit_control = QComboBox()
         for cl in ControlLevel:
             self.edit_control.addItem(cl.value, cl.value)
         self.location_combo = QComboBox()
 
-        edit_form.addRow("CAS No.*：", self.edit_cas)
-        edit_form.addRow("中文品名：", self.edit_name_zh)
-        edit_form.addRow("英文品名：", self.edit_name_en)
-        edit_form.addRow("分子式：", self.edit_formula)
-        edit_form.addRow("SMILES：", self.edit_smiles)
-        edit_form.addRow("警示語：", self.edit_signal)
-        edit_form.addRow("管制等級：", self.edit_control)
-        edit_form.addRow("目標存放櫃位：", self.location_combo)
-        right_layout.addLayout(edit_form)
+        self.edit_form.addRow("CAS No.*：", self.edit_cas)
+        self.edit_form.addRow("中文品名：", self.edit_name_zh)
+        self.edit_form.addRow("英文品名：", self.edit_name_en)
+        self.edit_form.addRow("分子式：", self.edit_formula)
+        self.edit_form.addRow("SMILES：", self.edit_smiles)
+        self.edit_form.addRow("警示語：", self.edit_signal)
+        self.edit_form.addRow("管制等級：", self.edit_control)
+        self.edit_form.addRow("目標存放櫃位：", self.location_combo)
+        right_layout.addLayout(self.edit_form)
 
-        right_layout.addWidget(QLabel("GHS 危害圖示勾選："))
+        self.ghs_check_lbl = QLabel("GHS 危害圖示勾選：")
+        right_layout.addWidget(self.ghs_check_lbl)
         ghs_grid = QHBoxLayout()
         self.ghs_checks: dict[str, QCheckBox] = {}
         for code in GHS_CODES:
@@ -179,20 +183,20 @@ class InventoryView(QWidget):
         right_layout.addWidget(self.mol_preview)
 
         btn_row = QHBoxLayout()
-        save_master_btn = QPushButton("僅儲存藥品修改")
-        save_master_btn.clicked.connect(self._on_save_chemical_only)
+        self.save_master_btn = QPushButton("僅儲存藥品修改")
+        self.save_master_btn.clicked.connect(self._on_save_chemical_only)
         self.checkin_btn = QPushButton("檢查相容性並登錄櫃位")
         self.checkin_btn.setStyleSheet("background: #1e3a8a; color: #fff; font-weight: bold; padding: 8px;")
         self.checkin_btn.clicked.connect(self._on_register_placement)
-        btn_row.addWidget(save_master_btn)
+        btn_row.addWidget(self.save_master_btn)
         btn_row.addWidget(self.checkin_btn)
         right_layout.addLayout(btn_row)
         right_layout.addStretch(1)
 
         right_scroll.setWidget(right_inner)
-        outer_right = QVBoxLayout(right_box)
+        outer_right = QVBoxLayout(self.right_box)
         outer_right.addWidget(right_scroll)
-        main_layout.addWidget(right_box, 2)
+        main_layout.addWidget(self.right_box, 2)
 
         self.reload_locations()
         self.refresh_table()
@@ -204,8 +208,9 @@ class InventoryView(QWidget):
         self.location_combo.clear()
         self.filter_loc_combo.blockSignals(True)
         self.filter_loc_combo.clear()
-        self.filter_loc_combo.addItem("全部櫃位", "ALL")
-        self.filter_loc_combo.addItem("未指定櫃位", "UNASSIGNED")
+        en = self._ui_lang == "en"
+        self.filter_loc_combo.addItem("All Cabinets" if en else "全部櫃位", "ALL")
+        self.filter_loc_combo.addItem("Unassigned" if en else "未指定櫃位", "UNASSIGNED")
 
         with self.db.get_session() as session:
             for loc in LCSSRepository(session).list_locations():
@@ -250,13 +255,16 @@ class InventoryView(QWidget):
 
         self.table.setSortingEnabled(False)
         self.table.setRowCount(len(filtered))
+        en = self._ui_lang == "en"
+        sig_map = {"危險": "Danger", "警告": "Warning", "無": "None"}
         for r, it in enumerate(filtered):
             name_zh = it.chemical.name_zh if it.chemical else ""
             name_en = it.chemical.name_en if it.chemical else ""
             cas = it.chemical.cas_number if it.chemical else ""
-            signal = (it.chemical.signal_word or "無") if it.chemical else "無"
+            raw_signal = (it.chemical.signal_word or "無") if it.chemical else "無"
+            signal = sig_map.get(raw_signal, raw_signal) if en else raw_signal
             ctrl = it.chemical.control_level if it.chemical else "NORMAL"
-            loc = it.location.display_name if it.location else "未指定櫃位"
+            loc = it.location.display_name if it.location else ("Unassigned" if en else "未指定櫃位")
             for c, v in enumerate([name_zh, name_en, cas, signal, ctrl, loc]):
                 cell = QTableWidgetItem(v)
                 cell.setData(Qt.ItemDataRole.UserRole, it.id)
@@ -271,7 +279,7 @@ class InventoryView(QWidget):
         self.edit_name_en.clear()
         self.edit_formula.clear()
         self.edit_smiles.clear()
-        self.edit_signal.setCurrentText("無")
+        self.edit_signal.setCurrentIndex(0)
         self.edit_control.setCurrentText(ControlLevel.NORMAL.value)
         for chk in self.ghs_checks.values():
             chk.blockSignals(True)
@@ -279,7 +287,11 @@ class InventoryView(QWidget):
             chk.blockSignals(False)
         self.ghs_strip.set_pictograms([])
         self.mol_preview.set_smiles("")
-        self.resolved_lbl.setText("手動新增模式：請填寫 CAS 與藥品資訊。")
+        self.resolved_lbl.setText(
+            "Manual Add Mode: Enter CAS and chemical details."
+            if self._ui_lang == "en"
+            else "手動新增模式：請填寫 CAS 與藥品資訊。"
+        )
 
     def _on_table_row_selected(self) -> None:
         row = self.table.currentRow()
@@ -321,7 +333,9 @@ class InventoryView(QWidget):
         self.edit_name_en.setText(result.name_en)
         self.edit_formula.setText(result.formula)
         self.edit_smiles.setText(result.smiles)
-        self.edit_signal.setCurrentText(result.signal_word or "無")
+        idx_sig = self.edit_signal.findData(result.signal_word or "無")
+        if idx_sig >= 0:
+            self.edit_signal.setCurrentIndex(idx_sig)
         idx_ctrl = self.edit_control.findData(result.control_level.value)
         if idx_ctrl >= 0:
             self.edit_control.setCurrentIndex(idx_ctrl)
@@ -352,7 +366,7 @@ class InventoryView(QWidget):
         if not name_zh and not name_en:
             QMessageBox.warning(self, "欄位缺漏", "請至少輸入中文或英文品名。")
             return None
-        signal = self.edit_signal.currentText()
+        signal = self.edit_signal.currentData() or "無"
         picts = [code for code, chk in self.ghs_checks.items() if chk.isChecked()]
         ctrl = ControlLevel(self.edit_control.currentData() or ControlLevel.NORMAL.value)
         smiles = self.edit_smiles.text().strip()
@@ -556,4 +570,83 @@ class InventoryView(QWidget):
             return
         with self.db.get_session() as session:
             LCSSRepository(session).dispose_item(item_id)
+        self.refresh_table()
+
+    def set_language(self, lang: str) -> None:
+        self._ui_lang = "en" if lang == "en" else "zh-TW"
+        en = self._ui_lang == "en"
+
+        def _set_form_label(form: QFormLayout, field_widget: QWidget, text: str) -> None:
+            lbl = form.labelForField(field_widget)
+            if isinstance(lbl, QLabel):
+                lbl.setText(text)
+
+        if en:
+            self.search_input.setPlaceholderText("Search name / CAS...")
+            self.filter_signal_combo.setItemText(0, "All Signal Words")
+            self.filter_signal_combo.setItemText(1, "Danger")
+            self.filter_signal_combo.setItemText(2, "Warning")
+            self.filter_signal_combo.setItemText(3, "None")
+            self.filter_ctrl_combo.setItemText(0, "All Control Levels")
+            self.table.setHorizontalHeaderLabels(
+                ["Name (ZH)", "Name (EN)", "CAS No.", "Signal Word", "Control Level", "Cabinet"]
+            )
+            self.remove_btn.setText("Remove Placement")
+            self.clear_form_btn.setText("Clear Form (Manual Add)")
+            self.right_box.setTitle("Chemical Resolver / Manual Edit & Safety Check")
+            self.name_lookup_input.setPlaceholderText("Lookup CAS No. by Chinese/English name...")
+            self.name_lookup_btn.setText("Lookup CAS")
+            self.cas_input.setPlaceholderText("Enter CAS (e.g. 7647-01-0) or English name")
+            self.resolve_btn.setText("Resolve")
+            if "可直接手動輸入" in self.resolved_lbl.text() or "手動新增模式" in self.resolved_lbl.text():
+                self.resolved_lbl.setText("Fill in fields below manually, or resolve by CAS/name.")
+            _set_form_label(self.edit_form, self.edit_cas, "CAS No.*:")
+            _set_form_label(self.edit_form, self.edit_name_zh, "Name (ZH):")
+            _set_form_label(self.edit_form, self.edit_name_en, "Name (EN):")
+            _set_form_label(self.edit_form, self.edit_formula, "Formula:")
+            _set_form_label(self.edit_form, self.edit_smiles, "SMILES:")
+            _set_form_label(self.edit_form, self.edit_signal, "Signal Word:")
+            _set_form_label(self.edit_form, self.edit_control, "Control Level:")
+            _set_form_label(self.edit_form, self.location_combo, "Target Cabinet:")
+            self.edit_signal.setItemText(0, "None")
+            self.edit_signal.setItemText(1, "Danger")
+            self.edit_signal.setItemText(2, "Warning")
+            self.ghs_check_lbl.setText("GHS Pictograms:")
+            self.save_master_btn.setText("Save Chemical Only")
+            self.checkin_btn.setText("Check Compatibility & Register")
+        else:
+            self.search_input.setPlaceholderText("搜尋品名 / CAS...")
+            self.filter_signal_combo.setItemText(0, "全部警示語")
+            self.filter_signal_combo.setItemText(1, "危險")
+            self.filter_signal_combo.setItemText(2, "警告")
+            self.filter_signal_combo.setItemText(3, "無")
+            self.filter_ctrl_combo.setItemText(0, "全部管制等級")
+            self.table.setHorizontalHeaderLabels(
+                ["中文品名", "英文品名", "CAS No.", "警示語", "管制等級", "配置櫃位"]
+            )
+            self.remove_btn.setText("從櫃位移除選取紀錄")
+            self.clear_form_btn.setText("清空右側表單 (手動新增)")
+            self.right_box.setTitle("藥品解析／手動編輯與櫃位安全檢查")
+            self.name_lookup_input.setPlaceholderText("輸入中/英文品名查詢 CAS No.（例：鹽酸、Ethanol）")
+            self.name_lookup_btn.setText("查詢 CAS")
+            self.cas_input.setPlaceholderText("輸入 CAS（例：7647-01-0）或英文品名")
+            self.resolve_btn.setText("線上／離線解析")
+            if "Fill in fields" in self.resolved_lbl.text():
+                self.resolved_lbl.setText("可直接手動輸入下方欄位，或輸入 CAS/品名自動解析帶入。")
+            _set_form_label(self.edit_form, self.edit_cas, "CAS No.*：")
+            _set_form_label(self.edit_form, self.edit_name_zh, "中文品名：")
+            _set_form_label(self.edit_form, self.edit_name_en, "英文品名：")
+            _set_form_label(self.edit_form, self.edit_formula, "分子式：")
+            _set_form_label(self.edit_form, self.edit_smiles, "SMILES：")
+            _set_form_label(self.edit_form, self.edit_signal, "警示語：")
+            _set_form_label(self.edit_form, self.edit_control, "管制等級：")
+            _set_form_label(self.edit_form, self.location_combo, "目標存放櫃位：")
+            self.edit_signal.setItemText(0, "無")
+            self.edit_signal.setItemText(1, "危險")
+            self.edit_signal.setItemText(2, "警告")
+            self.ghs_check_lbl.setText("GHS 危害圖示勾選：")
+            self.save_master_btn.setText("僅儲存藥品修改")
+            self.checkin_btn.setText("檢查相容性並登錄櫃位")
+
+        self.reload_locations()
         self.refresh_table()

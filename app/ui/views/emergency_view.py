@@ -52,6 +52,7 @@ class EmergencyProcessView(QWidget):
         self.llm_service = llm_service
         self.thread_pool = QThreadPool.globalInstance()
         self._current_payload: Optional[SDSPayload] = None
+        self._ui_lang: str = settings.ui_language
 
         layout = QVBoxLayout(self)
         self.title_lbl = QLabel("緊急應變流程 (Emergency Process)")
@@ -129,9 +130,11 @@ class EmergencyProcessView(QWidget):
         self.chem_combo.blockSignals(True)
         try:
             self.chem_combo.clear()
+            en = self._ui_lang == "en"
             with self.db.get_session() as session:
                 for c in LCSSRepository(session).search_chemicals():
-                    self.chem_combo.addItem(f"{c.name_zh or c.name_en} ({c.cas_number})", c.id)
+                    disp_name = (c.name_en or c.name_zh) if en else (c.name_zh or c.name_en)
+                    self.chem_combo.addItem(f"{disp_name} ({c.cas_number})", c.id)
             if prev_id is not None:
                 idx = self.chem_combo.findData(prev_id)
                 if idx >= 0:
@@ -168,12 +171,19 @@ class EmergencyProcessView(QWidget):
                 )
         self._current_payload = payload
         self.ghs_strip.set_pictograms(payload.ghs_pictograms)
-        self.emergency_banner.setText(
-            f"{payload.name_zh or payload.name_en} ({payload.cas_number}) ｜ 緊急聯絡：{self.settings.emergency_phone}"
-        )
+        en = self._ui_lang == "en"
+        disp_name = (payload.name_en or payload.name_zh) if en else (payload.name_zh or payload.name_en)
+        if en:
+            self.emergency_banner.setText(
+                f"{disp_name} ({payload.cas_number}) | Emergency Contact: {self.settings.emergency_phone}"
+            )
+        else:
+            self.emergency_banner.setText(
+                f"{disp_name} ({payload.cas_number}) ｜ 緊急聯絡：{self.settings.emergency_phone}"
+            )
         # Load deterministic offline SOP immediately
         sop = LocalLLMService(enabled=False).generate_emergency_process(
-            payload, language=self.settings.ui_language
+            payload, language=self._ui_lang
         )
         self._apply_sop(sop)
 
@@ -182,7 +192,10 @@ class EmergencyProcessView(QWidget):
         self.txt_contact.setPlainText(sop.get("contact", ""))
         self.txt_ingest.setPlainText(sop.get("ingestion_inhalation", ""))
         self.txt_fire.setPlainText(sop.get("fire_reactivity", ""))
-        self.status_lbl.setText(f"應變流程來源：{sop.get('source', 'OFFLINE_SDS_RULES')}")
+        src = sop.get("source", "OFFLINE_SDS_RULES")
+        self.status_lbl.setText(
+            f"SOP Source: {src}" if self._ui_lang == "en" else f"應變流程來源：{src}"
+        )
 
     def _on_generate_llm(self) -> None:
         if self._current_payload is None:
@@ -241,3 +254,28 @@ class EmergencyProcessView(QWidget):
         )
         out = self.sds_gen._html_to_pdf(html, Path(file_path))
         QMessageBox.information(self, "匯出成功", f"已儲存至：\n{out}")
+
+    def set_language(self, lang: str) -> None:
+        self._ui_lang = "en" if lang == "en" else "zh-TW"
+        en = self._ui_lang == "en"
+        if en:
+            self.title_lbl.setText("Emergency Process")
+            self.select_lbl.setText("Chemical:")
+            self.reload_btn.setText("Reload")
+            self.llm_btn.setText("Generate with Local LLM")
+            self.export_btn.setText("Export Emergency SOP PDF")
+            self.box_spill.setTitle("1. Spill / Release Response")
+            self.box_contact.setTitle("2. Skin & Eye Contact First Aid")
+            self.box_ingest.setTitle("3. Inhalation & Ingestion First Aid")
+            self.box_fire.setTitle("4. Fire & Incompatible Reaction")
+        else:
+            self.title_lbl.setText("緊急應變流程 (Emergency Process)")
+            self.select_lbl.setText("選擇化學品：")
+            self.reload_btn.setText("重新載入")
+            self.llm_btn.setText("以 Local LLM 生成應變流程")
+            self.export_btn.setText("匯出應變 SOP PDF")
+            self.box_spill.setTitle("1. 外洩應變流程 (Spill / Release Response)")
+            self.box_contact.setTitle("2. 皮膚與眼睛接觸急救 (Skin & Eye Contact First Aid)")
+            self.box_ingest.setTitle("3. 吸入與誤食急救 (Inhalation & Ingestion First Aid)")
+            self.box_fire.setTitle("4. 火災與不相容反應處置 (Fire & Incompatible Reaction)")
+        self.reload_chemicals()

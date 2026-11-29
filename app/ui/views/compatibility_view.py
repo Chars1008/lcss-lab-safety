@@ -41,6 +41,7 @@ class CompatibilityView(QWidget):
         self.db = db
         self.compat_engine = compat_engine
         self._issue_lookup: dict[tuple[int, int], CompatibilityIssue] = {}
+        self._ui_lang: str = "zh-TW"
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
@@ -55,12 +56,14 @@ class CompatibilityView(QWidget):
         # Left: Filter by cabinet + Select 2..15 chemicals
         left = QWidget()
         left_layout = QVBoxLayout(left)
-        left_layout.addWidget(QLabel("依存放櫃位篩選："))
+        self.cab_filter_lbl = QLabel("依存放櫃位篩選：")
+        left_layout.addWidget(self.cab_filter_lbl)
         self.cabinet_filter_combo = QComboBox()
         self.cabinet_filter_combo.currentIndexChanged.connect(self._on_cabinet_filter_changed)
         left_layout.addWidget(self.cabinet_filter_combo)
 
-        left_layout.addWidget(QLabel("勾選 2～15 種化學品："))
+        self.select_chem_lbl = QLabel("勾選 2～15 種化學品：")
+        left_layout.addWidget(self.select_chem_lbl)
         self.chem_list = QListWidget()
         self.chem_list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
         left_layout.addWidget(self.chem_list)
@@ -86,7 +89,8 @@ class CompatibilityView(QWidget):
         self.matrix_table.cellClicked.connect(self._on_cell_clicked)
         right_layout.addWidget(self.matrix_table, 3)
 
-        right_layout.addWidget(QLabel("點擊任一儲存格檢視反應機制與隔離建議："))
+        self.detail_lbl = QLabel("點擊任一儲存格檢視反應機制與隔離建議：")
+        right_layout.addWidget(self.detail_lbl)
         self.detail_box = QTextEdit()
         self.detail_box.setReadOnly(True)
         self.detail_box.setMaximumHeight(160)
@@ -97,11 +101,36 @@ class CompatibilityView(QWidget):
         layout.addWidget(splitter, 1)
         self.reload_chemicals()
 
+    def set_language(self, lang: str) -> None:
+        self._ui_lang = lang
+        is_en = lang == "en"
+        self.title_lbl.setText(
+            "Chemical Compatibility Check Matrix (N × N)"
+            if is_en
+            else "化學相容性檢查矩陣（N × N 互動檢查器）"
+        )
+        self.cab_filter_lbl.setText("Filter by Cabinet:" if is_en else "依存放櫃位篩選：")
+        self.select_chem_lbl.setText("Select 2–15 Chemicals:" if is_en else "勾選 2～15 種化學品：")
+        self.detail_lbl.setText(
+            "Click any cell to inspect mechanism and segregation advice:"
+            if is_en
+            else "點擊任一儲存格檢視反應機制與隔離建議："
+        )
+        self.reload_btn.setText("Reload" if is_en else "重新載入")
+        self.select_all_btn.setText("Select All & Check" if is_en else "全選並檢查")
+        self.check_btn.setText("Generate N × N Matrix" if is_en else "產生 N × N 矩陣")
+        self.reload_chemicals()
+        if self.matrix_table.rowCount() >= 2:
+            self.run_matrix()
+
     def reload_chemicals(self) -> None:
         prev_loc = self.cabinet_filter_combo.currentData()
         self.cabinet_filter_combo.blockSignals(True)
         self.cabinet_filter_combo.clear()
-        self.cabinet_filter_combo.addItem("全部已建檔化學品", "ALL")
+        self.cabinet_filter_combo.addItem(
+            "All Registered Chemicals" if self._ui_lang == "en" else "全部已建檔化學品",
+            "ALL",
+        )
         with self.db.get_session() as session:
             for loc in LCSSRepository(session).list_locations():
                 self.cabinet_filter_combo.addItem(f"{loc.display_name} [{loc.cabinet_type}]", loc.id)
@@ -128,8 +157,10 @@ class CompatibilityView(QWidget):
             else:
                 chems = repo.search_chemicals()
 
+        is_en = self._ui_lang == "en"
         for c in chems:
-            label = f"{c.name_zh or c.name_en} ({c.cas_number})"
+            disp_name = (c.name_en or c.name_zh) if is_en else (c.name_zh or c.name_en)
+            label = f"{disp_name} ({c.cas_number})"
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, {
                 "cas_number": c.cas_number,
@@ -160,8 +191,12 @@ class CompatibilityView(QWidget):
         if len(selected) > 15:
             selected = selected[:15]
 
+        is_en = self._ui_lang == "en"
         n = len(selected)
-        names = [c["name_zh"] or c["name_en"] or c["cas_number"] for c in selected]
+        names = [
+            ((c["name_en"] or c["name_zh"]) if is_en else (c["name_zh"] or c["name_en"])) or c["cas_number"]
+            for c in selected
+        ]
         self.matrix_table.setRowCount(n)
         self.matrix_table.setColumnCount(n)
         self.matrix_table.setHorizontalHeaderLabels(names)
@@ -180,13 +215,13 @@ class CompatibilityView(QWidget):
                 issue = self.compat_engine.check_pair(selected[i], selected[j])
                 self._issue_lookup[(i, j)] = issue
                 if issue.level == CompatibilityLevel.INCOMPATIBLE:
-                    text, bg, fg = "禁混", QColor("#fecaca"), QColor("#7f1d1d")
+                    text, bg, fg = ("Incompatible" if is_en else "禁混"), QColor("#fecaca"), QColor("#7f1d1d")
                 elif issue.level == CompatibilityLevel.CAUTION:
-                    text, bg, fg = "警示", QColor("#fde68a"), QColor("#78350f")
+                    text, bg, fg = ("Caution" if is_en else "警示"), QColor("#fde68a"), QColor("#78350f")
                 elif issue.level == CompatibilityLevel.UNKNOWN:
-                    text, bg, fg = "未知", QColor("#e5e7eb"), QColor("#1f2937")
+                    text, bg, fg = ("Unknown" if is_en else "未知"), QColor("#e5e7eb"), QColor("#1f2937")
                 else:
-                    text, bg, fg = "相容", QColor("#bbf7d0"), QColor("#14532d")
+                    text, bg, fg = ("Compatible" if is_en else "相容"), QColor("#bbf7d0"), QColor("#14532d")
                 cell = QTableWidgetItem(text)
                 cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 cell.setBackground(bg)

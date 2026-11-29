@@ -76,19 +76,21 @@ class SDSView(QWidget):
         self.thread_pool = QThreadPool.globalInstance()
         self._current_chem_id: Optional[int] = None
         self._current_payload: Optional[SDSPayload] = None
+        self._ui_lang: str = settings.ui_language
 
         layout = QVBoxLayout(self)
         top_row = QHBoxLayout()
-        top_row.addWidget(QLabel("選擇化學品："))
+        self.select_chem_lbl = QLabel("選擇化學品：")
+        top_row.addWidget(self.select_chem_lbl)
         self.chem_combo = QComboBox()
         self.chem_combo.currentIndexChanged.connect(self._on_chem_changed)
-        reload_btn = QPushButton("重新載入清單")
-        reload_btn.clicked.connect(self.reload_chemicals)
-        enrich_btn = QPushButton("線上補全物化/危害資料")
-        enrich_btn.clicked.connect(self._on_enrich_online)
+        self.reload_btn = QPushButton("重新載入清單")
+        self.reload_btn.clicked.connect(self.reload_chemicals)
+        self.enrich_btn = QPushButton("線上補全物化/危害資料")
+        self.enrich_btn.clicked.connect(self._on_enrich_online)
         top_row.addWidget(self.chem_combo, 1)
-        top_row.addWidget(reload_btn)
-        top_row.addWidget(enrich_btn)
+        top_row.addWidget(self.reload_btn)
+        top_row.addWidget(self.enrich_btn)
         layout.addLayout(top_row)
 
         self.active_chem_banner = QLabel("目前編輯：尚未選擇化學品")
@@ -103,8 +105,8 @@ class SDSView(QWidget):
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
         # Left panel: Saved SDS overview table + Archived Supplier PDFs
-        saved_box = QGroupBox("已儲存 SDS 清單")
-        saved_layout = QVBoxLayout(saved_box)
+        self.saved_box = QGroupBox("已儲存 SDS 清單")
+        saved_layout = QVBoxLayout(self.saved_box)
         self.saved_sds_table = QTableWidget(0, 4)
         self.saved_sds_table.setHorizontalHeaderLabels(["品名", "CAS No.", "狀態 / 來源", "原廠 PDF"])
         self.saved_sds_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -113,18 +115,19 @@ class SDSView(QWidget):
         self.saved_sds_table.itemSelectionChanged.connect(self._on_saved_table_selected)
         saved_layout.addWidget(self.saved_sds_table, 3)
 
-        saved_layout.addWidget(QLabel("已歸檔原廠 SDS PDF（雙擊開啟）："))
+        self.archived_lbl = QLabel("已歸檔原廠 SDS PDF（雙擊開啟）：")
+        saved_layout.addWidget(self.archived_lbl)
         self.archived_pdf_list = QListWidget()
         self.archived_pdf_list.setMaximumHeight(110)
         self.archived_pdf_list.itemDoubleClicked.connect(self._on_open_archived_pdf)
         saved_layout.addWidget(self.archived_pdf_list, 1)
-        splitter.addWidget(saved_box)
+        splitter.addWidget(self.saved_box)
 
         # Right panel: 5-tab 16-section SDS editor
         self.tabs = QTabWidget()
 
         # Tab 1: Sections 1-3 (Identification, Hazards, Composition)
-        f1 = QFormLayout()
+        self.f1 = QFormLayout()
         self.epa_no_edit = QLineEdit()
         self.supplier_edit = QLineEdit()
         self.recommended_use_edit = QLineEdit()
@@ -132,17 +135,17 @@ class SDSView(QWidget):
         self.conc_pct_edit = QLineEdit()
         self.preparer_org_edit = QLineEdit()
         self.preparer_name_edit = QLineEdit()
-        f1.addRow("列管編號：", self.epa_no_edit)
-        f1.addRow("第 1 節 供應商名稱/地址：", self.supplier_edit)
-        f1.addRow("第 1 節 建議用途：", self.recommended_use_edit)
-        f1.addRow("第 3 節 同義名稱：", self.synonyms_edit)
-        f1.addRow("第 3 節 成分百分比：", self.conc_pct_edit)
-        f1.addRow("第 16 節 製表者單位：", self.preparer_org_edit)
-        f1.addRow("第 16 節 製表人姓名：", self.preparer_name_edit)
-        self.tabs.addTab(_make_scroll_tab(f1), "1-3 辨識與製表")
+        self.f1.addRow("列管編號：", self.epa_no_edit)
+        self.f1.addRow("第 1 節 供應商名稱/地址：", self.supplier_edit)
+        self.f1.addRow("第 1 節 建議用途：", self.recommended_use_edit)
+        self.f1.addRow("第 3 節 同義名稱：", self.synonyms_edit)
+        self.f1.addRow("第 3 節 成分百分比：", self.conc_pct_edit)
+        self.f1.addRow("第 16 節 製表者單位：", self.preparer_org_edit)
+        self.f1.addRow("第 16 節 製表人姓名：", self.preparer_name_edit)
+        self.tabs.addTab(_make_scroll_tab(self.f1), "1-3 辨識與製表")
 
         # Tab 2: Section 4-5 (First Aid & Fire Fighting)
-        f2 = QFormLayout()
+        self.f2 = QFormLayout()
         self.fa_ingest_edit = QTextEdit()
         self.fa_inhale_edit = QTextEdit()
         self.fa_eye_edit = QTextEdit()
@@ -157,19 +160,19 @@ class SDSView(QWidget):
             self.fa_symptoms_edit, self.fa_physician_edit, self.fire_hazards_edit, self.fire_proc_edit,
         ):
             te.setMaximumHeight(58)
-        f2.addRow("第 4 節 食入急救：", self.fa_ingest_edit)
-        f2.addRow("第 4 節 吸入急救：", self.fa_inhale_edit)
-        f2.addRow("第 4 節 眼睛接觸：", self.fa_eye_edit)
-        f2.addRow("第 4 節 皮膚接觸：", self.fa_skin_edit)
-        f2.addRow("第 4 節 最重要症狀：", self.fa_symptoms_edit)
-        f2.addRow("第 4 節 對醫師提示：", self.fa_physician_edit)
-        f2.addRow("第 5 節 適用滅火劑：", self.fire_media_edit)
-        f2.addRow("第 5 節 特殊危害：", self.fire_hazards_edit)
-        f2.addRow("第 5 節 滅火程序：", self.fire_proc_edit)
-        self.tabs.addTab(_make_scroll_tab(f2), "4-5 急救與滅火")
+        self.f2.addRow("第 4 節 食入急救：", self.fa_ingest_edit)
+        self.f2.addRow("第 4 節 吸入急救：", self.fa_inhale_edit)
+        self.f2.addRow("第 4 節 眼睛接觸：", self.fa_eye_edit)
+        self.f2.addRow("第 4 節 皮膚接觸：", self.fa_skin_edit)
+        self.f2.addRow("第 4 節 最重要症狀：", self.fa_symptoms_edit)
+        self.f2.addRow("第 4 節 對醫師提示：", self.fa_physician_edit)
+        self.f2.addRow("第 5 節 適用滅火劑：", self.fire_media_edit)
+        self.f2.addRow("第 5 節 特殊危害：", self.fire_hazards_edit)
+        self.f2.addRow("第 5 節 滅火程序：", self.fire_proc_edit)
+        self.tabs.addTab(_make_scroll_tab(self.f2), "4-5 急救與滅火")
 
         # Tab 3: Section 6-8 (Release, Handling/Storage, Exposure/PPE)
-        f3 = QFormLayout()
+        self.f3 = QFormLayout()
         self.rel_cleanup_edit = QTextEdit()
         self.handling_edit = QTextEdit()
         self.storage_edit = QTextEdit()
@@ -179,17 +182,17 @@ class SDSView(QWidget):
         self.ppe_resp_edit = QLineEdit()
         for te in (self.rel_cleanup_edit, self.handling_edit, self.storage_edit):
             te.setMaximumHeight(64)
-        f3.addRow("第 6 節 清理方法：", self.rel_cleanup_edit)
-        f3.addRow("第 7 節 安全處置：", self.handling_edit)
-        f3.addRow("第 7 節 儲存方法：", self.storage_edit)
-        f3.addRow("第 8 節 八小時 TWA：", self.twa_edit)
-        f3.addRow("第 8 節 短時間 STEL：", self.stel_edit)
-        f3.addRow("第 8 節 手部防護：", self.ppe_hands_edit)
-        f3.addRow("第 8 節 呼吸防護：", self.ppe_resp_edit)
-        self.tabs.addTab(_make_scroll_tab(f3), "6-8 洩漏/儲運/暴露")
+        self.f3.addRow("第 6 節 清理方法：", self.rel_cleanup_edit)
+        self.f3.addRow("第 7 節 安全處置：", self.handling_edit)
+        self.f3.addRow("第 7 節 儲存方法：", self.storage_edit)
+        self.f3.addRow("第 8 節 八小時 TWA：", self.twa_edit)
+        self.f3.addRow("第 8 節 短時間 STEL：", self.stel_edit)
+        self.f3.addRow("第 8 節 手部防護：", self.ppe_hands_edit)
+        self.f3.addRow("第 8 節 呼吸防護：", self.ppe_resp_edit)
+        self.tabs.addTab(_make_scroll_tab(self.f3), "6-8 洩漏/儲運/暴露")
 
         # Tab 4: Section 9-10 (Physical Properties & Stability/Reactivity)
-        f4 = QFormLayout()
+        self.f4 = QFormLayout()
         self.phys_app_edit = QLineEdit()
         self.phys_odor_edit = QLineEdit()
         self.phys_mp_edit = QLineEdit()
@@ -199,18 +202,18 @@ class SDSView(QWidget):
         self.phys_sol_edit = QLineEdit()
         self.materials_avoid_edit = QTextEdit()
         self.materials_avoid_edit.setMaximumHeight(58)
-        f4.addRow("第 9 節 外觀狀態：", self.phys_app_edit)
-        f4.addRow("第 9 節 氣味：", self.phys_odor_edit)
-        f4.addRow("第 9 節 熔點：", self.phys_mp_edit)
-        f4.addRow("第 9 節 沸點：", self.phys_bp_edit)
-        f4.addRow("第 9 節 pH 值：", self.phys_ph_edit)
-        f4.addRow("第 9 節 密度：", self.phys_density_edit)
-        f4.addRow("第 9 節 溶解度：", self.phys_sol_edit)
-        f4.addRow("第 10 節 應避免之物質：", self.materials_avoid_edit)
-        self.tabs.addTab(_make_scroll_tab(f4), "9-10 物化與反應性")
+        self.f4.addRow("第 9 節 外觀狀態：", self.phys_app_edit)
+        self.f4.addRow("第 9 節 氣味：", self.phys_odor_edit)
+        self.f4.addRow("第 9 節 熔點：", self.phys_mp_edit)
+        self.f4.addRow("第 9 節 沸點：", self.phys_bp_edit)
+        self.f4.addRow("第 9 節 pH 值：", self.phys_ph_edit)
+        self.f4.addRow("第 9 節 密度：", self.phys_density_edit)
+        self.f4.addRow("第 9 節 溶解度：", self.phys_sol_edit)
+        self.f4.addRow("第 10 節 應避免之物質：", self.materials_avoid_edit)
+        self.tabs.addTab(_make_scroll_tab(self.f4), "9-10 物化與反應性")
 
         # Tab 5: Section 11-15 (Tox, Eco, Disposal, Transport, Regulations)
-        f5 = QFormLayout()
+        self.f5 = QFormLayout()
         self.tox_ld50_edit = QLineEdit()
         self.tox_chronic_edit = QTextEdit()
         self.eco_tox_edit = QTextEdit()
@@ -220,14 +223,14 @@ class SDSView(QWidget):
         self.erg_edit = QLineEdit()
         for te in (self.tox_chronic_edit, self.eco_tox_edit, self.disposal_edit):
             te.setMaximumHeight(58)
-        f5.addRow("第 11 節 LD50：", self.tox_ld50_edit)
-        f5.addRow("第 11 節 慢毒性：", self.tox_chronic_edit)
-        f5.addRow("第 12 節 生態毒性：", self.eco_tox_edit)
-        f5.addRow("第 13 節 廢棄處置：", self.disposal_edit)
-        f5.addRow("第 14 節 UN 編號：", self.un_no_edit)
-        f5.addRow("第 14 節 運輸危害分類：", self.transport_cls_edit)
-        f5.addRow("第 14 節 緊急應變原則：", self.erg_edit)
-        self.tabs.addTab(_make_scroll_tab(f5), "11-15 毒理/生態/運送")
+        self.f5.addRow("第 11 節 LD50：", self.tox_ld50_edit)
+        self.f5.addRow("第 11 節 慢毒性：", self.tox_chronic_edit)
+        self.f5.addRow("第 12 節 生態毒性：", self.eco_tox_edit)
+        self.f5.addRow("第 13 節 廢棄處置：", self.disposal_edit)
+        self.f5.addRow("第 14 節 UN 編號：", self.un_no_edit)
+        self.f5.addRow("第 14 節 運輸危害分類：", self.transport_cls_edit)
+        self.f5.addRow("第 14 節 緊急應變原則：", self.erg_edit)
+        self.tabs.addTab(_make_scroll_tab(self.f5), "11-15 毒理/生態/運送")
 
         # Tab 6: Live HTML Preview (with GHS pictograms, white background only for preview)
         self.preview_browser = QTextBrowser()
@@ -240,25 +243,26 @@ class SDSView(QWidget):
         layout.addWidget(splitter, 1)
 
         btn_row = QHBoxLayout()
-        btn_row.addWidget(QLabel("輸出語言："))
+        self.out_lang_lbl = QLabel("輸出語言：")
+        btn_row.addWidget(self.out_lang_lbl)
         self.lang_combo = QComboBox()
         self.lang_combo.addItem("繁體中文 (zh-TW)", "zh-TW")
         self.lang_combo.addItem("English (en)", "en")
 
-        save_btn = QPushButton("儲存 SDS 編輯")
-        save_btn.clicked.connect(self._on_save_sds)
-        export_sds_btn = QPushButton("匯出完整 16 大項 SDS PDF")
-        export_sds_btn.setStyleSheet("background: #1e3a8a; color: #fff; font-weight: bold; padding: 6px;")
-        export_sds_btn.clicked.connect(self._on_export_sds_pdf)
-        export_lbl_btn = QPushButton("匯出瓶身 GHS 標籤 PDF")
-        export_lbl_btn.clicked.connect(self._on_export_label_pdf)
-        import_pdf_btn = QPushButton("歸檔並解析原廠 PDF")
-        import_pdf_btn.clicked.connect(self._on_import_supplier_pdf)
-        llm_btn = QPushButton("Ollama 中英翻譯")
-        llm_btn.clicked.connect(self._on_llm_polish)
+        self.save_btn = QPushButton("儲存 SDS 編輯")
+        self.save_btn.clicked.connect(self._on_save_sds)
+        self.export_sds_btn = QPushButton("匯出完整 16 大項 SDS PDF")
+        self.export_sds_btn.setStyleSheet("background: #1e3a8a; color: #fff; font-weight: bold; padding: 6px;")
+        self.export_sds_btn.clicked.connect(self._on_export_sds_pdf)
+        self.export_lbl_btn = QPushButton("匯出瓶身 GHS 標籤 PDF")
+        self.export_lbl_btn.clicked.connect(self._on_export_label_pdf)
+        self.import_pdf_btn = QPushButton("歸檔並解析原廠 PDF")
+        self.import_pdf_btn.clicked.connect(self._on_import_supplier_pdf)
+        self.llm_btn = QPushButton("Ollama 中英翻譯")
+        self.llm_btn.clicked.connect(self._on_llm_polish)
 
         btn_row.addWidget(self.lang_combo)
-        for b in (save_btn, export_sds_btn, export_lbl_btn, import_pdf_btn, llm_btn):
+        for b in (self.save_btn, self.export_sds_btn, self.export_lbl_btn, self.import_pdf_btn, self.llm_btn):
             btn_row.addWidget(b)
         layout.addLayout(btn_row)
 
@@ -277,15 +281,22 @@ class SDSView(QWidget):
                 repo = LCSSRepository(session)
                 chems = repo.search_chemicals()
                 self.saved_sds_table.setRowCount(len(chems))
+                en = self._ui_lang == "en"
                 for r, c in enumerate(chems):
-                    self.chem_combo.addItem(f"{c.name_zh or c.name_en} ({c.cas_number})", c.id)
+                    disp_name = (c.name_en or c.name_zh) if en else (c.name_zh or c.name_en)
+                    self.chem_combo.addItem(f"{disp_name} ({c.cas_number})", c.id)
                     docs = repo.list_sds_documents(c.id)
-                    sds_status = "已儲存" if c.sds_json else "預設草稿"
+                    if en:
+                        sds_status = "Saved" if c.sds_json else "Default Draft"
+                        doc_str = f"{len(docs)} file(s)"
+                    else:
+                        sds_status = "已儲存" if c.sds_json else "預設草稿"
+                        doc_str = f"{len(docs)} 份"
                     vals = [
-                        c.name_zh or c.name_en,
+                        disp_name,
                         c.cas_number,
                         f"{sds_status} ({c.data_source})",
-                        f"{len(docs)} 份",
+                        doc_str,
                     ]
                     for col, v in enumerate(vals):
                         cell = QTableWidgetItem(v)
@@ -329,7 +340,11 @@ class SDSView(QWidget):
         self._current_chem_id = chem_id
         if chem_id is None:
             self._current_payload = None
-            self.active_chem_banner.setText("目前編輯：尚未選擇化學品（請先於「藥品庫存與入庫」解析並入庫）")
+            self.active_chem_banner.setText(
+                "Active Chemical: None selected (resolve & register in Chemical Registry first)"
+                if self._ui_lang == "en"
+                else "目前編輯：尚未選擇化學品（請先於「藥品庫存與入庫」解析並入庫）"
+            )
             return
         with self.db.get_session() as session:
             chem = LCSSRepository(session).get_chemical_by_id(chem_id)
@@ -358,11 +373,20 @@ class SDSView(QWidget):
 
     def _populate_form(self, payload: SDSPayload) -> None:
         self._current_payload = payload
-        self.active_chem_banner.setText(
-            f"目前編輯：{payload.name_zh or payload.name_en} ({payload.cas_number})"
-            f" ｜ 警示語：{payload.signal_word or '無'}"
-            f" ｜ 來源：{payload.data_source}"
-        )
+        if self._ui_lang == "en":
+            sig_map = {"危險": "Danger", "警告": "Warning", "無": "None"}
+            sig_disp = sig_map.get(payload.signal_word or "無", payload.signal_word or "None")
+            self.active_chem_banner.setText(
+                f"Editing: {payload.name_en or payload.name_zh} ({payload.cas_number})"
+                f" | Signal Word: {sig_disp}"
+                f" | Source: {payload.data_source}"
+            )
+        else:
+            self.active_chem_banner.setText(
+                f"目前編輯：{payload.name_zh or payload.name_en} ({payload.cas_number})"
+                f" ｜ 警示語：{payload.signal_word or '無'}"
+                f" ｜ 來源：{payload.data_source}"
+            )
         self.ghs_strip.set_pictograms(payload.ghs_pictograms)
         self._update_preview_html(payload)
         self.epa_no_edit.setText(payload.epa_control_no)
@@ -585,3 +609,147 @@ class SDSView(QWidget):
         resolved.sds_payload.emergency_phone = self.settings.emergency_phone
         self._populate_form(resolved.sds_payload)
         self.status_lbl.setText(f"已完成 {resolved.cas_number} 線上物化與危害資料補全並儲存！")
+
+    def set_language(self, lang: str) -> None:
+        self._ui_lang = "en" if lang == "en" else "zh-TW"
+        en = self._ui_lang == "en"
+
+        def _set_form_label(form: QFormLayout, field_widget: QWidget, text: str) -> None:
+            lbl = form.labelForField(field_widget)
+            if isinstance(lbl, QLabel):
+                lbl.setText(text)
+
+        if en:
+            self.select_chem_lbl.setText("Chemical:")
+            self.reload_btn.setText("Reload")
+            self.enrich_btn.setText("Enrich Online")
+            self.saved_box.setTitle("Saved SDS List")
+            self.saved_sds_table.setHorizontalHeaderLabels(["Chemical", "CAS No.", "Status / Source", "Supplier PDF"])
+            self.archived_lbl.setText("Archived Supplier SDS PDFs (double-click to open):")
+
+            self.tabs.setTabText(0, "1-3 ID & Preparer")
+            self.tabs.setTabText(1, "4-5 First Aid & Fire")
+            self.tabs.setTabText(2, "6-8 Release & PPE")
+            self.tabs.setTabText(3, "9-10 Phys & Reactivity")
+            self.tabs.setTabText(4, "11-15 Tox / Eco / Transport")
+            self.tabs.setTabText(5, "Live Preview (with GHS)")
+
+            _set_form_label(self.f1, self.epa_no_edit, "EPA Control No.:")
+            _set_form_label(self.f1, self.supplier_edit, "Sec 1 Supplier Name/Address:")
+            _set_form_label(self.f1, self.recommended_use_edit, "Sec 1 Recommended Use:")
+            _set_form_label(self.f1, self.synonyms_edit, "Sec 3 Synonyms:")
+            _set_form_label(self.f1, self.conc_pct_edit, "Sec 3 Concentration %:")
+            _set_form_label(self.f1, self.preparer_org_edit, "Sec 16 Preparer Org:")
+            _set_form_label(self.f1, self.preparer_name_edit, "Sec 16 Preparer Name:")
+
+            _set_form_label(self.f2, self.fa_ingest_edit, "Sec 4 Ingestion:")
+            _set_form_label(self.f2, self.fa_inhale_edit, "Sec 4 Inhalation:")
+            _set_form_label(self.f2, self.fa_eye_edit, "Sec 4 Eye Contact:")
+            _set_form_label(self.f2, self.fa_skin_edit, "Sec 4 Skin Contact:")
+            _set_form_label(self.f2, self.fa_symptoms_edit, "Sec 4 Key Symptoms:")
+            _set_form_label(self.f2, self.fa_physician_edit, "Sec 4 Notes to Physician:")
+            _set_form_label(self.f2, self.fire_media_edit, "Sec 5 Extinguishing Media:")
+            _set_form_label(self.f2, self.fire_hazards_edit, "Sec 5 Specific Hazards:")
+            _set_form_label(self.f2, self.fire_proc_edit, "Sec 5 Fire-Fighting Proc:")
+
+            _set_form_label(self.f3, self.rel_cleanup_edit, "Sec 6 Cleanup Methods:")
+            _set_form_label(self.f3, self.handling_edit, "Sec 7 Safe Handling:")
+            _set_form_label(self.f3, self.storage_edit, "Sec 7 Storage:")
+            _set_form_label(self.f3, self.twa_edit, "Sec 8 8-hr TWA:")
+            _set_form_label(self.f3, self.stel_edit, "Sec 8 Short-Term STEL:")
+            _set_form_label(self.f3, self.ppe_hands_edit, "Sec 8 Hand Protection:")
+            _set_form_label(self.f3, self.ppe_resp_edit, "Sec 8 Respiratory Protection:")
+
+            _set_form_label(self.f4, self.phys_app_edit, "Sec 9 Appearance:")
+            _set_form_label(self.f4, self.phys_odor_edit, "Sec 9 Odor:")
+            _set_form_label(self.f4, self.phys_mp_edit, "Sec 9 Melting Point:")
+            _set_form_label(self.f4, self.phys_bp_edit, "Sec 9 Boiling Point:")
+            _set_form_label(self.f4, self.phys_ph_edit, "Sec 9 pH:")
+            _set_form_label(self.f4, self.phys_density_edit, "Sec 9 Density:")
+            _set_form_label(self.f4, self.phys_sol_edit, "Sec 9 Solubility:")
+            _set_form_label(self.f4, self.materials_avoid_edit, "Sec 10 Incompatible Materials:")
+
+            _set_form_label(self.f5, self.tox_ld50_edit, "Sec 11 LD50:")
+            _set_form_label(self.f5, self.tox_chronic_edit, "Sec 11 Chronic Toxicity:")
+            _set_form_label(self.f5, self.eco_tox_edit, "Sec 12 Ecotoxicity:")
+            _set_form_label(self.f5, self.disposal_edit, "Sec 13 Disposal:")
+            _set_form_label(self.f5, self.un_no_edit, "Sec 14 UN Number:")
+            _set_form_label(self.f5, self.transport_cls_edit, "Sec 14 Transport Hazard Class:")
+            _set_form_label(self.f5, self.erg_edit, "Sec 14 ERG Guide:")
+
+            self.out_lang_lbl.setText("Export Lang:")
+            self.save_btn.setText("Save SDS Edits")
+            self.export_sds_btn.setText("Export 16-Section SDS PDF")
+            self.export_lbl_btn.setText("Export GHS Label PDF")
+            self.import_pdf_btn.setText("Archive & Parse Supplier PDF")
+            self.llm_btn.setText("Ollama Translate")
+            if "所有自動生成之 SDS" in self.status_lbl.text():
+                self.status_lbl.setText("Note: Auto-generated SDS follows 16-section GHS format and is marked as an internal compiled reference.")
+        else:
+            self.select_chem_lbl.setText("選擇化學品：")
+            self.reload_btn.setText("重新載入清單")
+            self.enrich_btn.setText("線上補全物化/危害資料")
+            self.saved_box.setTitle("已儲存 SDS 清單")
+            self.saved_sds_table.setHorizontalHeaderLabels(["品名", "CAS No.", "狀態 / 來源", "原廠 PDF"])
+            self.archived_lbl.setText("已歸檔原廠 SDS PDF（雙擊開啟）：")
+
+            self.tabs.setTabText(0, "1-3 辨識與製表")
+            self.tabs.setTabText(1, "4-5 急救與滅火")
+            self.tabs.setTabText(2, "6-8 洩漏/儲運/暴露")
+            self.tabs.setTabText(3, "9-10 物化與反應性")
+            self.tabs.setTabText(4, "11-15 毒理/生態/運送")
+            self.tabs.setTabText(5, "即時預覽 (含 GHS 圖示)")
+
+            _set_form_label(self.f1, self.epa_no_edit, "列管編號：")
+            _set_form_label(self.f1, self.supplier_edit, "第 1 節 供應商名稱/地址：")
+            _set_form_label(self.f1, self.recommended_use_edit, "第 1 節 建議用途：")
+            _set_form_label(self.f1, self.synonyms_edit, "第 3 節 同義名稱：")
+            _set_form_label(self.f1, self.conc_pct_edit, "第 3 節 成分百分比：")
+            _set_form_label(self.f1, self.preparer_org_edit, "第 16 節 製表者單位：")
+            _set_form_label(self.f1, self.preparer_name_edit, "第 16 節 製表人姓名：")
+
+            _set_form_label(self.f2, self.fa_ingest_edit, "第 4 節 食入急救：")
+            _set_form_label(self.f2, self.fa_inhale_edit, "第 4 節 吸入急救：")
+            _set_form_label(self.f2, self.fa_eye_edit, "第 4 節 眼睛接觸：")
+            _set_form_label(self.f2, self.fa_skin_edit, "第 4 節 皮膚接觸：")
+            _set_form_label(self.f2, self.fa_symptoms_edit, "第 4 節 最重要症狀：")
+            _set_form_label(self.f2, self.fa_physician_edit, "第 4 節 對醫師提示：")
+            _set_form_label(self.f2, self.fire_media_edit, "第 5 節 適用滅火劑：")
+            _set_form_label(self.f2, self.fire_hazards_edit, "第 5 節 特殊危害：")
+            _set_form_label(self.f2, self.fire_proc_edit, "第 5 節 滅火程序：")
+
+            _set_form_label(self.f3, self.rel_cleanup_edit, "第 6 節 清理方法：")
+            _set_form_label(self.f3, self.handling_edit, "第 7 節 安全處置：")
+            _set_form_label(self.f3, self.storage_edit, "第 7 節 儲存方法：")
+            _set_form_label(self.f3, self.twa_edit, "第 8 節 八小時 TWA：")
+            _set_form_label(self.f3, self.stel_edit, "第 8 節 短時間 STEL：")
+            _set_form_label(self.f3, self.ppe_hands_edit, "第 8 節 手部防護：")
+            _set_form_label(self.f3, self.ppe_resp_edit, "第 8 節 呼吸防護：")
+
+            _set_form_label(self.f4, self.phys_app_edit, "第 9 節 外觀狀態：")
+            _set_form_label(self.f4, self.phys_odor_edit, "第 9 節 氣味：")
+            _set_form_label(self.f4, self.phys_mp_edit, "第 9 節 熔點：")
+            _set_form_label(self.f4, self.phys_bp_edit, "第 9 節 沸點：")
+            _set_form_label(self.f4, self.phys_ph_edit, "第 9 節 pH 值：")
+            _set_form_label(self.f4, self.phys_density_edit, "第 9 節 密度：")
+            _set_form_label(self.f4, self.phys_sol_edit, "第 9 節 溶解度：")
+            _set_form_label(self.f4, self.materials_avoid_edit, "第 10 節 應避免之物質：")
+
+            _set_form_label(self.f5, self.tox_ld50_edit, "第 11 節 LD50：")
+            _set_form_label(self.f5, self.tox_chronic_edit, "第 11 節 慢毒性：")
+            _set_form_label(self.f5, self.eco_tox_edit, "第 12 節 生態毒性：")
+            _set_form_label(self.f5, self.disposal_edit, "第 13 節 廢棄處置：")
+            _set_form_label(self.f5, self.un_no_edit, "第 14 節 UN 編號：")
+            _set_form_label(self.f5, self.transport_cls_edit, "第 14 節 運輸危害分類：")
+            _set_form_label(self.f5, self.erg_edit, "第 14 節 緊急應變原則：")
+
+            self.out_lang_lbl.setText("輸出語言：")
+            self.save_btn.setText("儲存 SDS 編輯")
+            self.export_sds_btn.setText("匯出完整 16 大項 SDS PDF")
+            self.export_lbl_btn.setText("匯出瓶身 GHS 標籤 PDF")
+            self.import_pdf_btn.setText("歸檔並解析原廠 PDF")
+            self.llm_btn.setText("Ollama 中英翻譯")
+            if "Auto-generated SDS" in self.status_lbl.text():
+                self.status_lbl.setText("提示：所有自動生成之 SDS 皆符合台灣 16 大項表格規範並標註「系統彙整內部參考版」。")
+
+        self.reload_chemicals()

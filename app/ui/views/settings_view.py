@@ -46,8 +46,6 @@ class SettingsView(QWidget):
         llm_service: LocalLLMService,
         on_locations_changed: Optional[Callable[[], None]] = None,
         on_data_imported: Optional[Callable[[], None]] = None,
-        on_theme_changed: Optional[Callable[[str], None]] = None,
-        on_language_changed: Optional[Callable[[str], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -56,10 +54,10 @@ class SettingsView(QWidget):
         self.llm_service = llm_service
         self.on_locations_changed = on_locations_changed
         self.on_data_imported = on_data_imported
-        self.on_theme_changed = on_theme_changed
-        self.on_language_changed = on_language_changed
         self.thread_pool = QThreadPool.globalInstance()
         self._selected_loc_id: Optional[int] = None
+        self._ui_lang: str = settings.ui_language
+        self._browse_btns: list[QPushButton] = []
 
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -68,59 +66,41 @@ class SettingsView(QWidget):
         layout = QVBoxLayout(content)
 
         # 1. Lab Info
-        lab_box = QGroupBox("實驗室基本資訊與緊急聯絡網（自動帶入 SDS 第 1 節）")
-        lab_form = QFormLayout(lab_box)
+        self.lab_box = QGroupBox("實驗室基本資訊與緊急聯絡網（自動帶入 SDS 第 1 節）")
+        self.lab_form = QFormLayout(self.lab_box)
         self.lab_name_edit = QLineEdit(settings.lab_name)
         self.manager_edit = QLineEdit(settings.lab_manager)
         self.phone_edit = QLineEdit(settings.emergency_phone)
-        lab_form.addRow("實驗室名稱：", self.lab_name_edit)
-        lab_form.addRow("負責人：", self.manager_edit)
-        lab_form.addRow("緊急聯絡電話：", self.phone_edit)
-        save_lab_btn = QPushButton("儲存基本設定")
-        save_lab_btn.clicked.connect(self._save_settings)
-        lab_form.addRow(save_lab_btn)
-        layout.addWidget(lab_box)
+        self.lab_form.addRow("實驗室名稱：", self.lab_name_edit)
+        self.lab_form.addRow("負責人：", self.manager_edit)
+        self.lab_form.addRow("緊急聯絡電話：", self.phone_edit)
+        self.save_lab_btn = QPushButton("儲存基本設定")
+        self.save_lab_btn.clicked.connect(self._save_settings)
+        self.lab_form.addRow(self.save_lab_btn)
+        layout.addWidget(self.lab_box)
 
-        # 1b. UI Language, Theme (Light/Dark), and Storage Paths
-        pref_box = QGroupBox("介面外觀、語言與檔案位置設定")
-        pref_form = QFormLayout(pref_box)
-
-        self.ui_lang_combo = QComboBox()
-        self.ui_lang_combo.addItem("繁體中文 (zh-TW)", "zh-TW")
-        self.ui_lang_combo.addItem("English (en)", "en")
-        idx_l = self.ui_lang_combo.findData(settings.ui_language)
-        if idx_l >= 0:
-            self.ui_lang_combo.setCurrentIndex(idx_l)
-        self.ui_lang_combo.currentIndexChanged.connect(self._on_ui_lang_changed)
-
-        self.ui_theme_combo = QComboBox()
-        self.ui_theme_combo.addItem("淺色模式 (Light)", "light")
-        self.ui_theme_combo.addItem("深色模式 (Dark)", "dark")
-        idx_t = self.ui_theme_combo.findData(settings.ui_theme)
-        if idx_t >= 0:
-            self.ui_theme_combo.setCurrentIndex(idx_t)
-        self.ui_theme_combo.currentIndexChanged.connect(self._on_ui_theme_changed)
+        # 1b. Storage Paths
+        self.pref_box = QGroupBox("檔案位置設定")
+        self.pref_form = QFormLayout(self.pref_box)
 
         self.db_path_edit = QLineEdit(settings.db_path)
         self.exports_dir_edit = QLineEdit(settings.exports_dir)
         self.labels_dir_edit = QLineEdit(settings.labels_dir)
         self.sds_dir_edit = QLineEdit(settings.sds_files_dir)
 
-        pref_form.addRow("介面語言 (Language)：", self.ui_lang_combo)
-        pref_form.addRow("明暗主題 (Theme)：", self.ui_theme_combo)
-        pref_form.addRow("資料庫檔案路徑 (.db)：", self._make_path_row(self.db_path_edit, is_file=True))
-        pref_form.addRow("SDS／名單匯出資料夾：", self._make_path_row(self.exports_dir_edit, is_file=False))
-        pref_form.addRow("瓶身標籤匯出資料夾：", self._make_path_row(self.labels_dir_edit, is_file=False))
-        pref_form.addRow("原廠 PDF 歸檔資料夾：", self._make_path_row(self.sds_dir_edit, is_file=False))
+        self.pref_form.addRow("資料庫檔案路徑 (.db)：", self._make_path_row(self.db_path_edit, is_file=True))
+        self.pref_form.addRow("SDS／名單匯出資料夾：", self._make_path_row(self.exports_dir_edit, is_file=False))
+        self.pref_form.addRow("瓶身標籤匯出資料夾：", self._make_path_row(self.labels_dir_edit, is_file=False))
+        self.pref_form.addRow("原廠 PDF 歸檔資料夾：", self._make_path_row(self.sds_dir_edit, is_file=False))
 
-        save_pref_btn = QPushButton("儲存介面與檔案位置設定")
-        save_pref_btn.clicked.connect(self._save_settings)
-        pref_form.addRow(save_pref_btn)
-        layout.addWidget(pref_box)
+        self.save_pref_btn = QPushButton("儲存檔案位置設定")
+        self.save_pref_btn.clicked.connect(self._save_settings)
+        self.pref_form.addRow(self.save_pref_btn)
+        layout.addWidget(self.pref_box)
 
         # 2. Cabinet / Shelf CRUD Management
-        loc_box = QGroupBox("藥品櫃位／層架管理（新增、編輯與刪除現有位置）")
-        loc_vbox = QVBoxLayout(loc_box)
+        self.loc_box = QGroupBox("藥品櫃位／層架管理（新增、編輯與刪除現有位置）")
+        loc_vbox = QVBoxLayout(self.loc_box)
 
         self.loc_table = QTableWidget(0, 4)
         self.loc_table.setHorizontalHeaderLabels(["實驗室", "藥品櫃名稱", "層架", "櫃體屬性"])
@@ -131,7 +111,7 @@ class SettingsView(QWidget):
         self.loc_table.itemSelectionChanged.connect(self._on_loc_selected)
         loc_vbox.addWidget(self.loc_table)
 
-        loc_form = QFormLayout()
+        self.loc_form = QFormLayout()
         self.new_lab_edit = QLineEdit(settings.lab_name)
         self.new_cab_edit = QLineEdit()
         self.new_cab_edit.setPlaceholderText("例如：防火易燃櫃 A")
@@ -139,41 +119,41 @@ class SettingsView(QWidget):
         self.cab_type_combo = QComboBox()
         for ct in CabinetType:
             self.cab_type_combo.addItem(ct.value, ct.value)
-        loc_form.addRow("實驗室：", self.new_lab_edit)
-        loc_form.addRow("藥品櫃名稱：", self.new_cab_edit)
-        loc_form.addRow("層架名稱：", self.new_shelf_edit)
-        loc_form.addRow("櫃體屬性：", self.cab_type_combo)
-        loc_vbox.addLayout(loc_form)
+        self.loc_form.addRow("實驗室：", self.new_lab_edit)
+        self.loc_form.addRow("藥品櫃名稱：", self.new_cab_edit)
+        self.loc_form.addRow("層架名稱：", self.new_shelf_edit)
+        self.loc_form.addRow("櫃體屬性：", self.cab_type_combo)
+        loc_vbox.addLayout(self.loc_form)
 
         loc_btn_row = QHBoxLayout()
-        add_loc_btn = QPushButton("新增位置")
-        add_loc_btn.clicked.connect(self._add_location)
-        update_loc_btn = QPushButton("儲存修改選取位置")
-        update_loc_btn.clicked.connect(self._update_location)
-        delete_loc_btn = QPushButton("刪除選取位置")
-        delete_loc_btn.setStyleSheet("color: #b91c1c;")
-        delete_loc_btn.clicked.connect(self._delete_location)
-        for b in (add_loc_btn, update_loc_btn, delete_loc_btn):
+        self.add_loc_btn = QPushButton("新增位置")
+        self.add_loc_btn.clicked.connect(self._add_location)
+        self.update_loc_btn = QPushButton("儲存修改選取位置")
+        self.update_loc_btn.clicked.connect(self._update_location)
+        self.delete_loc_btn = QPushButton("刪除選取位置")
+        self.delete_loc_btn.setStyleSheet("color: #b91c1c;")
+        self.delete_loc_btn.clicked.connect(self._delete_location)
+        for b in (self.add_loc_btn, self.update_loc_btn, self.delete_loc_btn):
             loc_btn_row.addWidget(b)
         loc_vbox.addLayout(loc_btn_row)
-        layout.addWidget(loc_box)
+        layout.addWidget(self.loc_box)
 
         # 3. Export / Import Chemical List & Settings
-        io_box = QGroupBox("藥品名單與系統設定匯出／載入")
-        io_row = QHBoxLayout(io_box)
-        export_csv_btn = QPushButton("輸出藥品名單 (CSV)")
-        export_csv_btn.clicked.connect(self._export_csv)
-        export_json_btn = QPushButton("輸出完整藥品名單與設定 (JSON)")
-        export_json_btn.clicked.connect(self._export_json)
-        import_json_btn = QPushButton("載入藥品名單與設定 (JSON)")
-        import_json_btn.clicked.connect(self._import_json)
-        for b in (export_csv_btn, export_json_btn, import_json_btn):
+        self.io_box = QGroupBox("藥品名單與系統設定匯出／載入")
+        io_row = QHBoxLayout(self.io_box)
+        self.export_csv_btn = QPushButton("輸出藥品名單 (CSV)")
+        self.export_csv_btn.clicked.connect(self._export_csv)
+        self.export_json_btn = QPushButton("輸出完整藥品名單與設定 (JSON)")
+        self.export_json_btn.clicked.connect(self._export_json)
+        self.import_json_btn = QPushButton("載入藥品名單與設定 (JSON)")
+        self.import_json_btn.clicked.connect(self._import_json)
+        for b in (self.export_csv_btn, self.export_json_btn, self.import_json_btn):
             io_row.addWidget(b)
-        layout.addWidget(io_box)
+        layout.addWidget(self.io_box)
 
         # 4. Ollama Optional Config
-        llm_box = QGroupBox("Local LLM（Ollama）選配設定 — 離線純規則模式仍 100% 正常運作")
-        llm_form = QFormLayout(llm_box)
+        self.llm_box = QGroupBox("Local LLM（Ollama）選配設定 — 離線純規則模式仍 100% 正常運作")
+        self.llm_form = QFormLayout(self.llm_box)
         self.llm_enabled_chk = QCheckBox("啟用 Ollama 輔助翻譯與萃取")
         self.llm_enabled_chk.setChecked(settings.llm_enabled)
         self.llm_enabled_chk.toggled.connect(self._on_llm_config_changed)
@@ -188,34 +168,34 @@ class SettingsView(QWidget):
         self.ollama_model_combo.setCurrentText(settings.ollama_model)
         self.ollama_model_combo.currentTextChanged.connect(self._on_llm_config_changed)
 
-        test_btn = QPushButton("測試 Ollama 連線並載入本機模型")
-        test_btn.clicked.connect(self._test_ollama)
+        self.test_btn = QPushButton("測試 Ollama 連線並載入本機模型")
+        self.test_btn.clicked.connect(self._test_ollama)
         self.ollama_status_lbl = QLabel("尚未測試（可直接選擇推薦模型或測試連線載入本機模型）")
 
         row = QHBoxLayout()
-        row.addWidget(test_btn)
+        row.addWidget(self.test_btn)
         row.addWidget(self.ollama_status_lbl, 1)
 
-        llm_form.addRow(self.llm_enabled_chk)
-        llm_form.addRow("Ollama Host：", self.ollama_host_edit)
-        llm_form.addRow("模型名稱：", self.ollama_model_combo)
-        llm_form.addRow(row)
-        layout.addWidget(llm_box)
+        self.llm_form.addRow(self.llm_enabled_chk)
+        self.llm_form.addRow("Ollama Host：", self.ollama_host_edit)
+        self.llm_form.addRow("模型名稱：", self.ollama_model_combo)
+        self.llm_form.addRow(row)
+        layout.addWidget(self.llm_box)
 
         # 5. Online GitHub Update
-        upd_box = QGroupBox("更新（GitHub 線上自動更新）")
-        upd_row = QHBoxLayout(upd_box)
+        self.upd_box = QGroupBox("更新（GitHub 線上自動更新）")
+        upd_row = QHBoxLayout(self.upd_box)
         self.updater = GitHubUpdater()
         self.update_status_lbl = QLabel(f"目前版本：{self.updater.get_local_sha()}")
-        check_upd_btn = QPushButton("檢查更新")
-        check_upd_btn.clicked.connect(self._check_github_update)
-        apply_upd_btn = QPushButton("從 GitHub 自動更新")
-        apply_upd_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold; padding: 5px 10px;")
-        apply_upd_btn.clicked.connect(self._apply_github_update)
+        self.check_upd_btn = QPushButton("檢查更新")
+        self.check_upd_btn.clicked.connect(self._check_github_update)
+        self.apply_upd_btn = QPushButton("從 GitHub 自動更新")
+        self.apply_upd_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold; padding: 5px 10px;")
+        self.apply_upd_btn.clicked.connect(self._apply_github_update)
         upd_row.addWidget(self.update_status_lbl, 1)
-        upd_row.addWidget(check_upd_btn)
-        upd_row.addWidget(apply_upd_btn)
-        layout.addWidget(upd_box)
+        upd_row.addWidget(self.check_upd_btn)
+        upd_row.addWidget(self.apply_upd_btn)
+        layout.addWidget(self.upd_box)
 
         layout.addStretch(1)
 
@@ -257,40 +237,27 @@ class SettingsView(QWidget):
             btn.clicked.connect(lambda: self._browse_file(line_edit))
         else:
             btn.clicked.connect(lambda: self._browse_dir(line_edit))
+        self._browse_btns.append(btn)
         row.addWidget(line_edit, 1)
         row.addWidget(btn)
         return row
 
     def _browse_file(self, line_edit: QLineEdit) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "選擇資料庫檔案", line_edit.text(), "SQLite DB (*.db)")
+        title = "Select Database File" if self._ui_lang == "en" else "選擇資料庫檔案"
+        path, _ = QFileDialog.getSaveFileName(self, title, line_edit.text(), "SQLite DB (*.db)")
         if path:
             line_edit.setText(path)
 
     def _browse_dir(self, line_edit: QLineEdit) -> None:
-        path = QFileDialog.getExistingDirectory(self, "選擇資料夾", line_edit.text())
+        title = "Select Folder" if self._ui_lang == "en" else "選擇資料夾"
+        path = QFileDialog.getExistingDirectory(self, title, line_edit.text())
         if path:
             line_edit.setText(path)
-
-    def _on_ui_lang_changed(self) -> None:
-        lang = self.ui_lang_combo.currentData() or "zh-TW"
-        self.settings.ui_language = lang
-        self.settings.save()
-        if self.on_language_changed:
-            self.on_language_changed(lang)
-
-    def _on_ui_theme_changed(self) -> None:
-        theme = self.ui_theme_combo.currentData() or "light"
-        self.settings.ui_theme = theme
-        self.settings.save()
-        if self.on_theme_changed:
-            self.on_theme_changed(theme)
 
     def _save_settings(self) -> None:
         self.settings.lab_name = self.lab_name_edit.text().strip()
         self.settings.lab_manager = self.manager_edit.text().strip()
         self.settings.emergency_phone = self.phone_edit.text().strip()
-        self.settings.ui_language = self.ui_lang_combo.currentData() or "zh-TW"
-        self.settings.ui_theme = self.ui_theme_combo.currentData() or "light"
         self.settings.db_path = self.db_path_edit.text().strip() or self.settings.db_path
         self.settings.exports_dir = self.exports_dir_edit.text().strip() or self.settings.exports_dir
         self.settings.labels_dir = self.labels_dir_edit.text().strip() or self.settings.labels_dir
@@ -301,11 +268,112 @@ class SettingsView(QWidget):
         self.settings.ensure_directories()
         self.settings.save()
         self._sync_llm_service()
-        if self.on_theme_changed:
-            self.on_theme_changed(self.settings.ui_theme)
-        if self.on_language_changed:
-            self.on_language_changed(self.settings.ui_language)
-        QMessageBox.information(self, "設定已儲存", "系統設定與檔案位置已寫入 config/settings.json（變更資料庫路徑於下次啟動生效）。")
+        if self._ui_lang == "en":
+            QMessageBox.information(
+                self,
+                "Settings Saved",
+                "Settings and storage paths saved to config/settings.json (DB path changes take effect on next restart).",
+            )
+        else:
+            QMessageBox.information(self, "設定已儲存", "系統設定與檔案位置已寫入 config/settings.json（變更資料庫路徑於下次啟動生效）。")
+
+    def set_language(self, lang: str) -> None:
+        self._ui_lang = "en" if lang == "en" else "zh-TW"
+        en = self._ui_lang == "en"
+
+        def _set_form_label(form: QFormLayout, field_widget: QWidget, text: str) -> None:
+            lbl = form.labelForField(field_widget)
+            if isinstance(lbl, QLabel):
+                lbl.setText(text)
+
+        if en:
+            self.lab_box.setTitle("Lab Info & Emergency Contact (Auto-filled into SDS Section 1)")
+            _set_form_label(self.lab_form, self.lab_name_edit, "Lab Name:")
+            _set_form_label(self.lab_form, self.manager_edit, "Lab Manager:")
+            _set_form_label(self.lab_form, self.phone_edit, "Emergency Phone:")
+            self.save_lab_btn.setText("Save Basic Settings")
+
+            self.pref_box.setTitle("Storage Paths")
+            _set_form_label(self.pref_form, self.db_path_edit, "Database File (.db):")
+            _set_form_label(self.pref_form, self.exports_dir_edit, "SDS / Inventory Exports Folder:")
+            _set_form_label(self.pref_form, self.labels_dir_edit, "Bottle Labels Folder:")
+            _set_form_label(self.pref_form, self.sds_dir_edit, "Supplier PDF Archive Folder:")
+            for b in self._browse_btns:
+                b.setText("Browse...")
+            self.save_pref_btn.setText("Save Storage Paths")
+
+            self.loc_box.setTitle("Cabinet / Shelf Management (Add, Edit & Delete Locations)")
+            self.loc_table.setHorizontalHeaderLabels(["Lab", "Cabinet Name", "Shelf", "Cabinet Type"])
+            self.new_cab_edit.setPlaceholderText("e.g. Flammable Cabinet A")
+            _set_form_label(self.loc_form, self.new_lab_edit, "Lab:")
+            _set_form_label(self.loc_form, self.new_cab_edit, "Cabinet Name:")
+            _set_form_label(self.loc_form, self.new_shelf_edit, "Shelf Name:")
+            _set_form_label(self.loc_form, self.cab_type_combo, "Cabinet Type:")
+            self.add_loc_btn.setText("Add Location")
+            self.update_loc_btn.setText("Save Selected Location")
+            self.delete_loc_btn.setText("Delete Selected Location")
+
+            self.io_box.setTitle("Export / Import Chemical List & Settings")
+            self.export_csv_btn.setText("Export Chemical List (CSV)")
+            self.export_json_btn.setText("Export Full List & Settings (JSON)")
+            self.import_json_btn.setText("Import List & Settings (JSON)")
+
+            self.llm_box.setTitle("Local LLM (Ollama) Optional Config — Offline Rule Mode Works 100% Without It")
+            self.llm_enabled_chk.setText("Enable Ollama Assisted Translation & Extraction")
+            _set_form_label(self.llm_form, self.ollama_host_edit, "Ollama Host:")
+            _set_form_label(self.llm_form, self.ollama_model_combo, "Model Name:")
+            self.test_btn.setText("Test Ollama & Load Local Models")
+            if "尚未測試" in self.ollama_status_lbl.text():
+                self.ollama_status_lbl.setText("Not tested yet (select a recommended model or test connection)")
+
+            self.upd_box.setTitle("Updates (Online GitHub Auto-Update)")
+            self.update_status_lbl.setText(f"Current version: {self.updater.get_local_sha()}")
+            self.check_upd_btn.setText("Check for Updates")
+            self.apply_upd_btn.setText("Auto-Update from GitHub")
+        else:
+            self.lab_box.setTitle("實驗室基本資訊與緊急聯絡網（自動帶入 SDS 第 1 節）")
+            _set_form_label(self.lab_form, self.lab_name_edit, "實驗室名稱：")
+            _set_form_label(self.lab_form, self.manager_edit, "負責人：")
+            _set_form_label(self.lab_form, self.phone_edit, "緊急聯絡電話：")
+            self.save_lab_btn.setText("儲存基本設定")
+
+            self.pref_box.setTitle("檔案位置設定")
+            _set_form_label(self.pref_form, self.db_path_edit, "資料庫檔案路徑 (.db)：")
+            _set_form_label(self.pref_form, self.exports_dir_edit, "SDS／名單匯出資料夾：")
+            _set_form_label(self.pref_form, self.labels_dir_edit, "瓶身標籤匯出資料夾：")
+            _set_form_label(self.pref_form, self.sds_dir_edit, "原廠 PDF 歸檔資料夾：")
+            for b in self._browse_btns:
+                b.setText("瀏覽...")
+            self.save_pref_btn.setText("儲存檔案位置設定")
+
+            self.loc_box.setTitle("藥品櫃位／層架管理（新增、編輯與刪除現有位置）")
+            self.loc_table.setHorizontalHeaderLabels(["實驗室", "藥品櫃名稱", "層架", "櫃體屬性"])
+            self.new_cab_edit.setPlaceholderText("例如：防火易燃櫃 A")
+            _set_form_label(self.loc_form, self.new_lab_edit, "實驗室：")
+            _set_form_label(self.loc_form, self.new_cab_edit, "藥品櫃名稱：")
+            _set_form_label(self.loc_form, self.new_shelf_edit, "層架名稱：")
+            _set_form_label(self.loc_form, self.cab_type_combo, "櫃體屬性：")
+            self.add_loc_btn.setText("新增位置")
+            self.update_loc_btn.setText("儲存修改選取位置")
+            self.delete_loc_btn.setText("刪除選取位置")
+
+            self.io_box.setTitle("藥品名單與系統設定匯出／載入")
+            self.export_csv_btn.setText("輸出藥品名單 (CSV)")
+            self.export_json_btn.setText("輸出完整藥品名單與設定 (JSON)")
+            self.import_json_btn.setText("載入藥品名單與設定 (JSON)")
+
+            self.llm_box.setTitle("Local LLM（Ollama）選配設定 — 離線純規則模式仍 100% 正常運作")
+            self.llm_enabled_chk.setText("啟用 Ollama 輔助翻譯與萃取")
+            _set_form_label(self.llm_form, self.ollama_host_edit, "Ollama Host：")
+            _set_form_label(self.llm_form, self.ollama_model_combo, "模型名稱：")
+            self.test_btn.setText("測試 Ollama 連線並載入本機模型")
+            if "Not tested yet" in self.ollama_status_lbl.text():
+                self.ollama_status_lbl.setText("尚未測試（可直接選擇推薦模型或測試連線載入本機模型）")
+
+            self.upd_box.setTitle("更新（GitHub 線上自動更新）")
+            self.update_status_lbl.setText(f"目前版本：{self.updater.get_local_sha()}")
+            self.check_upd_btn.setText("檢查更新")
+            self.apply_upd_btn.setText("從 GitHub 自動更新")
 
     def _sync_llm_service(self) -> None:
         self.llm_service.enabled = self.settings.llm_enabled
