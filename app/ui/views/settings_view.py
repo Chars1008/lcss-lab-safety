@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QThreadPool
@@ -450,9 +452,12 @@ class SettingsView(QWidget):
         QMessageBox.information(self, "輸出成功", f"已輸出藥品名單至：\n{out}")
 
     def _export_json(self) -> None:
-        EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        exports_dir = Path(self.settings.exports_dir)
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        default_name = f"{datetime.now().strftime('%Y%m%d')}safetydata.json"
+        title = "Export Full List & Settings (JSON)" if self._ui_lang == "en" else "輸出完整藥品與設定 (JSON)"
         path, _ = QFileDialog.getSaveFileName(
-            self, "輸出完整藥品與設定 (JSON)", str(EXPORTS_DIR / "glcss_backup.json"), "JSON Files (*.json)"
+            self, title, str(exports_dir / default_name), "JSON Files (*.json)"
         )
         if not path:
             return

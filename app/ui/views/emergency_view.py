@@ -168,6 +168,8 @@ class EmergencyProcessView(QWidget):
                     h_codes=chem.h_codes,
                     p_codes=chem.p_codes,
                     data_source=chem.data_source,
+                    reactive_groups=chem.reactive_groups,
+                    language=self._ui_lang,
                 )
         self._current_payload = payload
         self.ghs_strip.set_pictograms(payload.ghs_pictograms)

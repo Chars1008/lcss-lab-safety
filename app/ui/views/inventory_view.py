@@ -464,7 +464,7 @@ class InventoryView(QWidget):
                             control_level=ControlLevel(cached.control_level),
                             data_source="LOCAL_SQLITE_CACHE",
                         )
-            return self.resolver.resolve_online(q)
+            return self.resolver.resolve_online(q, language=self._ui_lang)
 
         worker = AsyncWorker(_task)
         worker.signals.finished.connect(self._on_resolved_done)

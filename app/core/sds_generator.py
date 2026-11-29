@@ -125,6 +125,7 @@ class SDSGenerator:
             "disposal_methods": "Dispose of contents/container in accordance with local and institutional hazardous waste regulations.",
             "regulations": "Applicable occupational health, chemical labeling, and hazardous waste regulations.",
             "preparer_org": "GEMS Laboratory Chemical Safety System (GLCSS)",
+            "preparer_name": "System Auto-Compiled",
         }
         updates: dict[str, str] = {}
         for field_name, en_val in en_defaults.items():

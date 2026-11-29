@@ -268,3 +268,44 @@ def test_emergency_process_offline_and_llm_generation(qtbot, tmp_path):
         sop = llm.generate_emergency_process(resolver.resolve_offline("7647-01-0").sds_payload, language="en")
         assert "OLLAMA" in sop["source"]
         assert "Evacuate area" in sop["spill"]
+
+
+def test_sds_language_sync_and_dated_safetydata_export(qtbot, tmp_path, monkeypatch):
+    from datetime import datetime
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(AppSettings, "save", lambda self, path=None: tmp_path / "settings.json")
+    resolver = ChemResolver()
+
+    en_res = resolver.resolve_offline("7647-01-0", language="en")
+    zh_res = resolver.resolve_offline("7647-01-0", language="zh-TW")
+    assert en_res is not None and zh_res is not None
+    assert "Laboratory teaching" in en_res.sds_payload.recommended_use
+    assert "實驗室教學" in zh_res.sds_payload.recommended_use
+
+    settings = AppSettings(
+        initialized=True,
+        db_path=str(tmp_path / "sds_lang.db"),
+        exports_dir=str(tmp_path / "exports"),
+    )
+    db = init_db(settings.db_path)
+    with db.get_session() as session:
+        LCSSRepository(session).upsert_chemical(zh_res)
+
+    win = MainWindow(db, settings)
+    qtbot.addWidget(win)
+    assert win.sds_view.lang_combo.currentData() == "zh-TW"
+
+    win.lang_toggle_btn.click()
+    assert win.sds_view.lang_combo.currentData() == "en"
+    assert "Laboratory teaching" in win.sds_view.recommended_use_edit.text()
+
+    captured: dict[str, str] = {}
+    def _fake_save_dialog(_parent, _caption, default_path, _filter):
+        captured["default_path"] = default_path
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", _fake_save_dialog)
+    win.settings_view._export_json()
+    expected_name = f"{datetime.now().strftime('%Y%m%d')}safetydata.json"
+    assert captured["default_path"].endswith(expected_name)

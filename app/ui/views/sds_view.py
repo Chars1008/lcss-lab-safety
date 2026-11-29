@@ -248,6 +248,10 @@ class SDSView(QWidget):
         self.lang_combo = QComboBox()
         self.lang_combo.addItem("繁體中文 (zh-TW)", "zh-TW")
         self.lang_combo.addItem("English (en)", "en")
+        idx_l = self.lang_combo.findData(self._ui_lang)
+        if idx_l >= 0:
+            self.lang_combo.setCurrentIndex(idx_l)
+        self.lang_combo.currentIndexChanged.connect(self._on_export_lang_changed)
 
         self.save_btn = QPushButton("儲存 SDS 編輯")
         self.save_btn.clicked.connect(self._on_save_sds)
@@ -366,6 +370,8 @@ class SDSView(QWidget):
                     h_codes=chem.h_codes,
                     p_codes=chem.p_codes,
                     data_source=chem.data_source,
+                    reactive_groups=chem.reactive_groups,
+                    language=self._ui_lang,
                 )
         payload.emergency_phone = self.settings.emergency_phone
         self._populate_form(payload)
@@ -389,48 +395,49 @@ class SDSView(QWidget):
             )
         self.ghs_strip.set_pictograms(payload.ghs_pictograms)
         self._update_preview_html(payload)
-        self.epa_no_edit.setText(payload.epa_control_no)
-        self.supplier_edit.setText(payload.supplier_info)
-        self.recommended_use_edit.setText(payload.recommended_use)
-        self.synonyms_edit.setText(payload.synonyms)
-        self.conc_pct_edit.setText(payload.concentration_pct)
-        self.preparer_org_edit.setText(payload.preparer_org)
-        self.preparer_name_edit.setText(payload.preparer_name)
+        disp = self.sds_gen._prepare_english_sds(payload)[0] if self._ui_lang == "en" else payload
+        self.epa_no_edit.setText(disp.epa_control_no)
+        self.supplier_edit.setText(disp.supplier_info)
+        self.recommended_use_edit.setText(disp.recommended_use)
+        self.synonyms_edit.setText(disp.synonyms)
+        self.conc_pct_edit.setText(disp.concentration_pct)
+        self.preparer_org_edit.setText(disp.preparer_org)
+        self.preparer_name_edit.setText(disp.preparer_name)
 
-        self.fa_ingest_edit.setPlainText(payload.first_aid_ingestion)
-        self.fa_inhale_edit.setPlainText(payload.first_aid_inhalation)
-        self.fa_eye_edit.setPlainText(payload.first_aid_eye)
-        self.fa_skin_edit.setPlainText(payload.first_aid_skin)
-        self.fa_symptoms_edit.setPlainText(payload.first_aid_symptoms)
-        self.fa_physician_edit.setPlainText(payload.first_aid_physician_note)
-        self.fire_media_edit.setText(payload.fire_extinguishing_media)
-        self.fire_hazards_edit.setPlainText(payload.fire_special_hazards)
-        self.fire_proc_edit.setPlainText(payload.fire_procedures)
+        self.fa_ingest_edit.setPlainText(disp.first_aid_ingestion)
+        self.fa_inhale_edit.setPlainText(disp.first_aid_inhalation)
+        self.fa_eye_edit.setPlainText(disp.first_aid_eye)
+        self.fa_skin_edit.setPlainText(disp.first_aid_skin)
+        self.fa_symptoms_edit.setPlainText(disp.first_aid_symptoms)
+        self.fa_physician_edit.setPlainText(disp.first_aid_physician_note)
+        self.fire_media_edit.setText(disp.fire_extinguishing_media)
+        self.fire_hazards_edit.setPlainText(disp.fire_special_hazards)
+        self.fire_proc_edit.setPlainText(disp.fire_procedures)
 
-        self.rel_cleanup_edit.setPlainText(payload.release_cleanup)
-        self.handling_edit.setPlainText(payload.handling_notes)
-        self.storage_edit.setPlainText(payload.storage_notes)
-        self.twa_edit.setText(payload.twa)
-        self.stel_edit.setText(payload.stel)
-        self.ppe_hands_edit.setText(payload.ppe_hands)
-        self.ppe_resp_edit.setText(payload.ppe_respiratory)
+        self.rel_cleanup_edit.setPlainText(disp.release_cleanup)
+        self.handling_edit.setPlainText(disp.handling_notes)
+        self.storage_edit.setPlainText(disp.storage_notes)
+        self.twa_edit.setText(disp.twa)
+        self.stel_edit.setText(disp.stel)
+        self.ppe_hands_edit.setText(disp.ppe_hands)
+        self.ppe_resp_edit.setText(disp.ppe_respiratory)
 
-        self.phys_app_edit.setText(payload.phys_appearance)
-        self.phys_odor_edit.setText(payload.phys_odor)
-        self.phys_mp_edit.setText(payload.phys_melting_point)
-        self.phys_bp_edit.setText(payload.phys_boiling_point)
-        self.phys_ph_edit.setText(payload.phys_ph)
-        self.phys_density_edit.setText(payload.phys_density)
-        self.phys_sol_edit.setText(payload.phys_solubility)
-        self.materials_avoid_edit.setPlainText(payload.materials_to_avoid)
+        self.phys_app_edit.setText(disp.phys_appearance)
+        self.phys_odor_edit.setText(disp.phys_odor)
+        self.phys_mp_edit.setText(disp.phys_melting_point)
+        self.phys_bp_edit.setText(disp.phys_boiling_point)
+        self.phys_ph_edit.setText(disp.phys_ph)
+        self.phys_density_edit.setText(disp.phys_density)
+        self.phys_sol_edit.setText(disp.phys_solubility)
+        self.materials_avoid_edit.setPlainText(disp.materials_to_avoid)
 
-        self.tox_ld50_edit.setText(payload.tox_ld50)
-        self.tox_chronic_edit.setPlainText(payload.tox_chronic)
-        self.eco_tox_edit.setPlainText(payload.eco_toxicity)
-        self.disposal_edit.setPlainText(payload.disposal_methods)
-        self.un_no_edit.setText(payload.un_number)
-        self.transport_cls_edit.setText(payload.transport_hazard_class)
-        self.erg_edit.setText(payload.erg_guide)
+        self.tox_ld50_edit.setText(disp.tox_ld50)
+        self.tox_chronic_edit.setPlainText(disp.tox_chronic)
+        self.eco_tox_edit.setPlainText(disp.eco_toxicity)
+        self.disposal_edit.setPlainText(disp.disposal_methods)
+        self.un_no_edit.setText(disp.un_number)
+        self.transport_cls_edit.setText(disp.transport_hazard_class)
+        self.erg_edit.setText(disp.erg_guide)
 
     def _collect_payload(self) -> Optional[SDSPayload]:
         if self._current_payload is None:
@@ -478,6 +485,10 @@ class SDSView(QWidget):
                 "emergency_phone": self.settings.emergency_phone,
             }
         )
+
+    def _on_export_lang_changed(self) -> None:
+        if self._current_payload is not None:
+            self._update_preview_html(self._current_payload)
 
     def _on_preview_tab_selected(self, idx: int) -> None:
         if idx == self.tabs.indexOf(self.preview_browser):
@@ -596,7 +607,7 @@ class SDSView(QWidget):
             return
         cas = self._current_payload.cas_number
         self.status_lbl.setText(f"正在背景查詢 PubChem / 台灣 GHS 補全 {cas} 物化與危害資料...")
-        worker = AsyncWorker(self.resolver.resolve_online, cas)
+        worker = AsyncWorker(self.resolver.resolve_online, cas, None, self._ui_lang)
         worker.signals.finished.connect(self._on_enrich_done)
         self.thread_pool.start(worker)
 
@@ -613,6 +624,11 @@ class SDSView(QWidget):
     def set_language(self, lang: str) -> None:
         self._ui_lang = "en" if lang == "en" else "zh-TW"
         en = self._ui_lang == "en"
+        idx_l = self.lang_combo.findData(self._ui_lang)
+        if idx_l >= 0:
+            self.lang_combo.blockSignals(True)
+            self.lang_combo.setCurrentIndex(idx_l)
+            self.lang_combo.blockSignals(False)
 
         def _set_form_label(form: QFormLayout, field_widget: QWidget, text: str) -> None:
             lbl = form.labelForField(field_widget)

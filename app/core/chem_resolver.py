@@ -172,7 +172,7 @@ class ChemResolver:
         return classes
 
     def _derive_section_10_from_groups(
-        self, reactive_groups: list[str]
+        self, reactive_groups: list[str], language: str = "zh-TW"
     ) -> tuple[str, str]:
         """Derive non-self-contradictory materials_to_avoid & hazardous_reactions from CAMEO matrix."""
         if not reactive_groups:
@@ -180,6 +180,7 @@ class ChemResolver:
         avoid_names: list[str] = []
         reactions: list[str] = []
         own_set = set(reactive_groups)
+        name_key = "name_en" if language == "en" else "name_zh"
         for rule in self._cameo_matrix:
             a, b = rule.get("a"), rule.get("b")
             other = None
@@ -189,9 +190,9 @@ class ChemResolver:
                 other = a
             if other is None:
                 continue
-            grp_zh = self._cameo_groups.get(other, {}).get("name_zh", other)
-            if grp_zh not in avoid_names:
-                avoid_names.append(grp_zh)
+            grp_name = self._cameo_groups.get(other, {}).get(name_key, other)
+            if grp_name not in avoid_names:
+                avoid_names.append(grp_name)
             summary = rule.get("summary", "").strip()
             if summary and summary not in reactions:
                 reactions.append(summary)
@@ -216,9 +217,12 @@ class ChemResolver:
         data_source: str,
         extra: Optional[dict[str, Any]] = None,
         reactive_groups: Optional[list[str]] = None,
+        language: str = "zh-TW",
     ) -> SDSPayload:
         classifications = self.infer_hazard_classifications(h_codes)
-        avoid_str, react_str = self._derive_section_10_from_groups(reactive_groups or [])
+        avoid_str, react_str = self._derive_section_10_from_groups(
+            reactive_groups or [], language=language
+        )
         payload_kwargs: dict[str, Any] = {
             "cas_number": cas,
             "name_zh": name_zh,
@@ -239,16 +243,27 @@ class ChemResolver:
         }
         if avoid_str:
             payload_kwargs["materials_to_avoid"] = avoid_str
-            payload_kwargs["section_10_stability_reactivity"] = f"常溫常壓下安定；應避免接觸：{avoid_str.replace(chr(10), '、')}"
+            if language == "en":
+                payload_kwargs["section_10_stability_reactivity"] = (
+                    f"Stable under normal ambient conditions; avoid contact with: {avoid_str.replace(chr(10), ', ')}"
+                )
+            else:
+                payload_kwargs["section_10_stability_reactivity"] = (
+                    f"常溫常壓下安定；應避免接觸：{avoid_str.replace(chr(10), '、')}"
+                )
         if react_str:
             payload_kwargs["hazardous_reactions"] = react_str
         payload = SDSPayload(**payload_kwargs)
         if extra:
             valid_updates = {k: v for k, v in extra.items() if hasattr(payload, k)}
             payload = payload.model_copy(update=valid_updates)
+        if language == "en":
+            from app.core.sds_generator import SDSGenerator
+
+            payload, _, _, _ = SDSGenerator()._prepare_english_sds(payload)
         return payload
 
-    def resolve_offline(self, cas_number: str) -> Optional[ResolvedChemical]:
+    def resolve_offline(self, cas_number: str, language: str = "zh-TW") -> Optional[ResolvedChemical]:
         """Look up chemical in built-in offline CAMEO/GHS dataset."""
         cas = cas_number.strip()
         entry = self._cas_map.get(cas)
@@ -278,6 +293,7 @@ class ChemResolver:
             data_source="OFFLINE_CAMEO_TW_GHS",
             extra=entry.get("sds_extra"),
             reactive_groups=entry.get("groups", []),
+            language=language,
         )
         return ResolvedChemical(
             cas_number=cas,
@@ -301,6 +317,7 @@ class ChemResolver:
         self,
         query: str,
         client: Optional[httpx.Client] = None,
+        language: str = "zh-TW",
     ) -> Optional[ResolvedChemical]:
         """Resolve chemical by CAS or name via PubChem PUG-REST + PUG-View + TW GHS."""
         q = query.strip()
@@ -308,7 +325,7 @@ class ChemResolver:
             return None
 
         # Check offline seed first if query is a valid CAS
-        offline = self.resolve_offline(q) if validate_cas_checksum(q) else None
+        offline = self.resolve_offline(q, language=language) if validate_cas_checksum(q) else None
 
         own_client = client is None
         http = client or httpx.Client(timeout=self.timeout, follow_redirects=True)
@@ -364,6 +381,7 @@ class ChemResolver:
                 data_source="PUBCHEM_TW_GHS",
                 extra=merged_extra,
                 reactive_groups=offline.reactive_groups if offline else [],
+                language=language,
             )
             return ResolvedChemical(
                 cas_number=cas,
