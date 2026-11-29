@@ -10,7 +10,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-Write-Host "=== 勤思實驗室藥品安全管理系統(GLCSS) 環境安裝引導程式 ===" -ForegroundColor Cyan
+$ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+Write-Host "=== GEMS Laboratory Chemical Safety System (GLCSS) Setup ===" -ForegroundColor Cyan
 
 $SourceRoot = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path $InstallDir)) {
@@ -73,32 +75,54 @@ $Shortcut.Save()
 
 # Step 5 (Optional): Install Ollama and pull gemma4:e2b if requested
 if ($InstallOllama) {
-    Write-Host "[5/5] 檢查與安裝 Ollama (Local AI) 與推薦模型 gemma4:e2b..." -ForegroundColor Yellow
+    $LogFile = Join-Path $PSScriptRoot "ollama_install.log"
+    Write-Host "[5/5] Checking/Installing Ollama (Local AI) and model gemma4:e2b..." -ForegroundColor Yellow
+    function Find-OllamaExe {
+        $cmd = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+        if ($cmd -and (Test-Path $cmd)) { return $cmd }
+        $c1 = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
+        if (Test-Path $c1) { return $c1 }
+        $c2 = Join-Path $env:ProgramFiles "Ollama\ollama.exe"
+        if (Test-Path $c2) { return $c2 }
+        return $null
+    }
+
     try {
-        $OllamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+        $OllamaExe = Find-OllamaExe
+
         if (-not $OllamaExe) {
-            $Candidate1 = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
-            $Candidate2 = Join-Path $env:ProgramFiles "Ollama\ollama.exe"
-            if (Test-Path $Candidate1) { $OllamaExe = $Candidate1 }
-            elseif (Test-Path $Candidate2) { $OllamaExe = $Candidate2 }
+            $WingetExe = Get-Command winget -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+            if ($WingetExe) {
+                Write-Host "  Installing Ollama via winget..." -ForegroundColor Yellow
+                & $WingetExe install -e --id Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements 2>&1 | Tee-Object -FilePath $LogFile -Append
+                Start-Sleep -Seconds 3
+                $OllamaExe = Find-OllamaExe
+            }
         }
 
         if (-not $OllamaExe) {
-            Write-Host "  正在下載並安裝 Ollama..." -ForegroundColor Yellow
+            Write-Host "  Downloading OllamaSetup.exe (~1.95 GB)..." -ForegroundColor Yellow
             $OllamaSetup = Join-Path $env:TEMP "OllamaSetup.exe"
-            Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $OllamaSetup -UseBasicParsing
-            Start-Process -FilePath $OllamaSetup -ArgumentList "/VERYSILENT", "/NORESTART" -Wait
+            $CurlExe = Get-Command curl.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+            if ($CurlExe) {
+                & $CurlExe -L --fail --progress-bar -o $OllamaSetup "https://ollama.com/download/OllamaSetup.exe"
+                if ($LASTEXITCODE -ne 0) { throw "curl.exe download failed with exit code $LASTEXITCODE" }
+            } else {
+                Invoke-WebRequest -Uri "https://ollama.com/download/OllamaSetup.exe" -OutFile $OllamaSetup -UseBasicParsing
+            }
+            Write-Host "  Running OllamaSetup.exe silently..." -ForegroundColor Yellow
+            $proc = Start-Process -FilePath $OllamaSetup -ArgumentList "/VERYSILENT", "/NORESTART" -Wait -PassThru
+            "OllamaSetup exit code: $($proc.ExitCode)" | Out-File -FilePath $LogFile -Append -Encoding utf8
             Remove-Item $OllamaSetup -Force -ErrorAction SilentlyContinue
 
-            $Candidate1 = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
-            $Candidate2 = Join-Path $env:ProgramFiles "Ollama\ollama.exe"
-            if (Test-Path $Candidate1) { $OllamaExe = $Candidate1 }
-            elseif (Test-Path $Candidate2) { $OllamaExe = $Candidate2 }
-            else { $OllamaExe = Get-Command ollama -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source }
+            for ($i = 0; $i -lt 15 -and -not $OllamaExe; $i++) {
+                Start-Sleep -Seconds 1
+                $OllamaExe = Find-OllamaExe
+            }
         }
 
         if ($OllamaExe -and (Test-Path $OllamaExe)) {
-            Write-Host "  Ollama 就緒: $OllamaExe" -ForegroundColor Green
+            Write-Host "  Ollama ready: $OllamaExe" -ForegroundColor Green
             $OllamaUp = $false
             try {
                 $null = Invoke-RestMethod -Uri "http://localhost:11434/api/tags" -TimeoutSec 2
@@ -108,20 +132,28 @@ if ($InstallOllama) {
             }
             if (-not $OllamaUp) {
                 Start-Process -FilePath $OllamaExe -ArgumentList "serve" -WindowStyle Hidden
-                Start-Sleep -Seconds 3
+                for ($i = 0; $i -lt 10; $i++) {
+                    Start-Sleep -Seconds 1
+                    try {
+                        $null = Invoke-RestMethod -Uri "http://localhost:11434/api/tags" -TimeoutSec 2
+                        $OllamaUp = $true
+                        break
+                    } catch {}
+                }
             }
-            Write-Host "  正在下載推薦模型 gemma4:e2b（可能需要數分鐘）..." -ForegroundColor Yellow
-            & $OllamaExe pull gemma4:e2b
+            Write-Host "  Pulling recommended model gemma4:e2b (this may take several minutes)..." -ForegroundColor Yellow
+            & $OllamaExe pull gemma4:e2b 2>&1 | Tee-Object -FilePath $LogFile -Append
             if ($LASTEXITCODE -eq 0) {
-                Write-Host "  模型 gemma4:e2b 下載完成！" -ForegroundColor Green
+                Write-Host "  Model gemma4:e2b downloaded successfully!" -ForegroundColor Green
             } else {
-                Write-Warning "模型 gemma4:e2b 下載未完成，可稍後於終端機執行: ollama pull gemma4:e2b"
+                Write-Warning "Failed to pull gemma4:e2b. You can run later: ollama pull gemma4:e2b"
             }
         } else {
-            Write-Warning "Ollama 安裝後未找到執行檔，請手動至 https://ollama.com 安裝。"
+            Write-Warning "Ollama executable not found after install. Please install manually from https://ollama.com"
         }
     } catch {
-        Write-Warning "自動安裝 Ollama 過程發生錯誤（不影響 GLCSS 主程式使用）: $_"
+        $_ | Out-File -FilePath $LogFile -Append -Encoding utf8
+        Write-Warning "Ollama auto-install encountered an error (GLCSS main app is still usable): $_"
     }
 }
 
