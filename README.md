@@ -36,6 +36,16 @@ pytest
 
 ### 更新日程（Changelog）
 
+#### 2026-12-06
+- **新增左側欄位「🗄️ 化學品資料庫」分頁**：整合化學品主檔（支援篩選 0 庫存孤立主檔、編輯、永久刪除與一鍵清除）、庫存與歷史紀錄（`IN_STOCK` / `DISPOSED` 查詢與刪除）以及藥品櫃位／層架管理。
+- **設定頁面加入 GitHub 超連結**：於更新區塊新增專案首頁外部連結（`https://github.com/Chars1008/lcss-lab-safety`）。
+- **相容性 SMARTS 規則與生化粉末優化**：
+  - 修正芳香族硝基誤判為 `RG06` 胺類或 `RG16` 強氧化劑的問題，並收錄固體 DNS（`609-99-4`）至 CAMEO 對照表（與無水檸檬酸正確判為相容）。
+  - 排除兩性離子緩衝劑（如 MES）與二氯乙醯胺固體藥物（如氯黴素）的溶劑型假警示，並收錄氯黴素、MES、紅黴素與考馬斯亮藍 R-250 至 CAMEO 對照表。
+- **藥品登錄與修改修復**：修正編輯現有藥品時無法清空警示語／GHS 圖示的問題，並支援選取現有紀錄後直接更新櫃位而不產生重複項目。
+- **解除相容性矩陣 15 項上限**：`N × N` 相容性檢查現支援 2 種以上任意數量化學品批次檢查與渲染優化。
+- **櫃位藥品清單 PDF 與預設「未分類」暫存櫃**：新增「匯出櫃位藥品清單 PDF」功能（標題為 `[櫃位名稱] Chemical List`、列印日期與英文表頭／中文品名對照）；自動建立「未分類」暫存櫃供入庫前相容性檢查使用。
+
 #### 2026-11-29
 - **相容性檢查精準度修正**：修正 SDS 第 10 節交叉比對中單字元 `"水"` 誤判問題（解決甘油與 DMSO 被誤標為「警示」的假警報）。
 - **多廠牌 SDS 智慧彙整**：於 SDS & Labels 頁面新增「Ollama 彙整多廠牌 SDS」功能，可選取多份不同廠商的原廠 SDS PDF，透過 Local LLM 整合為單一最嚴格防護規範之 SDS。
@@ -90,6 +100,16 @@ pytest
 ```
 
 ### Changelog
+
+#### 2026-12-06
+- **New Sidebar "🗄️ Chemical Database" View**: Added a dedicated sidebar view to browse, edit, permanently delete, and purge orphaned (0-stock) Chemical master records, manage `IN_STOCK`/`DISPOSED` inventory history, and add/edit/delete storage cabinets & shelves.
+- **GitHub Repository Link in Settings**: Added a clickable hyperlink to `https://github.com/Chars1008/lcss-lab-safety` in the Settings update section.
+- **Compatibility SMARTS & Biochemical Powder Refinements**:
+  - Fixed SMARTS misclassification of aromatic nitro groups as `RG06` (Amines) or `RG16` (Strong Oxidizers), and added solid DNS (`609-99-4`) to the CAMEO map (now compatible with anhydrous citric acid).
+  - Excluded zwitterionic buffers (e.g., MES) from `RG06` and halo-amide solids (e.g., Chloramphenicol) from `RG13`, and added Chloramphenicol, MES, Erythromycin, and Coomassie Brilliant Blue R-250 to the CAMEO map.
+- **Registry Edit & Placement Update Fix**: Fixed clearing `signal_word` / GHS pictograms on existing chemicals and updated placement moves in-place instead of creating duplicate inventory items.
+- **Removed 15-Chemical Limit in Compatibility Matrix**: The $N \times N$ compatibility matrix now supports checking any $N \ge 2$ chemicals with batch table rendering.
+- **Printable Cabinet Chemical List PDF & Default `未分類` Staging Cabinet**: Added printable A4 `[Cabinet] Chemical List` PDF export (with print date and English headers alongside Chinese chemical names) and automatic creation of the default `未分類` staging cabinet for pre-storage compatibility checks.
 
 #### 2026-11-29
 - **Compatibility Precision Fix**: Replaced single-character `"水"` substring matching in SDS Section 10 cross-referencing to prevent false-positive `CAUTION` alerts (resolving Glycerol + DMSO false warning).
