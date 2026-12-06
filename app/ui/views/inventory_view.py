@@ -60,6 +60,7 @@ class InventoryView(QWidget):
         self.settings = settings or AppSettings()
         self.thread_pool = QThreadPool.globalInstance()
         self._current_resolved: Optional[ResolvedChemical] = None
+        self._selected_item_id: Optional[int] = None
         self._ui_lang: str = self.settings.ui_language
 
         main_layout = QHBoxLayout(self)
@@ -292,6 +293,8 @@ class InventoryView(QWidget):
 
     def _clear_form(self) -> None:
         self._current_resolved = None
+        self._selected_item_id = None
+        self.table.clearSelection()
         self.edit_cas.clear()
         self.edit_name_zh.clear()
         self.edit_name_en.clear()
@@ -318,13 +321,21 @@ class InventoryView(QWidget):
         cell = self.table.item(row, 0)
         if not cell:
             return
+        item_id = cell.data(Qt.ItemDataRole.UserRole)
         chem_id = cell.data(Qt.ItemDataRole.UserRole + 1)
         if not chem_id:
             return
+        self._selected_item_id = item_id
         with self.db.get_session() as session:
-            chem = LCSSRepository(session).get_chemical_by_id(chem_id)
+            repo = LCSSRepository(session)
+            chem = repo.get_chemical_by_id(chem_id)
             if chem is None:
                 return
+            item_obj = repo.get_item_by_id(item_id) if item_id is not None else None
+            if item_obj is not None and item_obj.location_id is not None:
+                idx_loc = self.location_combo.findData(item_obj.location_id)
+                if idx_loc >= 0:
+                    self.location_combo.setCurrentIndex(idx_loc)
             resolved = ResolvedChemical(
                 cas_number=chem.cas_number,
                 name_zh=chem.name_zh,
@@ -505,9 +516,12 @@ class InventoryView(QWidget):
         if edited is None:
             return
         with self.db.get_session() as session:
-            LCSSRepository(session).upsert_chemical(edited)
+            LCSSRepository(session).upsert_chemical(edited, overwrite_empty=True)
         self.refresh_table()
-        QMessageBox.information(self, "儲存成功", f"已儲存 {edited.name_zh or edited.name_en} ({edited.cas_number})。")
+        if self._ui_lang == "en":
+            QMessageBox.information(self, "Saved", f"Saved changes for {edited.name_en or edited.name_zh} ({edited.cas_number}).")
+        else:
+            QMessageBox.information(self, "儲存成功", f"已儲存 {edited.name_zh or edited.name_en} ({edited.cas_number})。")
 
     def _on_register_placement(self) -> None:
         edited = self._collect_edited_chemical()
@@ -518,7 +532,7 @@ class InventoryView(QWidget):
 
         with self.db.get_session() as session:
             repo = LCSSRepository(session)
-            chem = repo.upsert_chemical(edited)
+            chem = repo.upsert_chemical(edited, overwrite_empty=True)
 
             if loc_id is not None:
                 loc = repo.get_location(loc_id)
@@ -569,13 +583,25 @@ class InventoryView(QWidget):
                             return
                         override_reason = dlg.override_reason
 
-            repo.check_in_item(
-                chemical_id=chem.id,
-                location_id=loc_id,
-                capacity=1.0,
-                unit="項",
-                override_warning_reason=override_reason,
-            )
+            updated_existing = False
+            if self._selected_item_id is not None:
+                sel_item = repo.get_item_by_id(self._selected_item_id)
+                if sel_item is not None and sel_item.chemical_id == chem.id:
+                    repo.update_item_location(
+                        item_id=self._selected_item_id,
+                        location_id=loc_id,
+                        override_reason=override_reason,
+                    )
+                    updated_existing = True
+            if not updated_existing:
+                item = repo.check_in_item(
+                    chemical_id=chem.id,
+                    location_id=loc_id,
+                    capacity=1.0,
+                    unit="項",
+                    override_warning_reason=override_reason,
+                )
+                self._selected_item_id = item.id
 
         self.refresh_table()
         if self._ui_lang == "en":

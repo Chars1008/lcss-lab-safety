@@ -423,3 +423,47 @@ def test_compatibility_matrix_supports_more_than_15_chemicals(qtbot, tmp_path):
     cv._select_all_and_check()
     assert cv.matrix_table.rowCount() >= 18
     assert cv.matrix_table.columnCount() >= 18
+
+
+def test_inventory_edit_existing_chemical_and_move_cabinet(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(AppSettings, "save", lambda self, path=None: tmp_path / "settings.json")
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: QMessageBox.StandardButton.Ok)
+
+    settings = AppSettings(initialized=True, db_path=str(tmp_path / "edit_inv.db"))
+    db = init_db(settings.db_path)
+    with db.get_session() as session:
+        repo = LCSSRepository(session)
+        loc1 = repo.create_location("GEMS Lab", "一般櫃A", "第 1 層", "GENERAL")
+        loc2 = repo.create_location("GEMS Lab", "腐蝕櫃B", "第 1 層", "CORROSIVE")
+        res = ChemResolver().resolve_offline("7647-01-0")
+        chem = repo.upsert_chemical(res)
+        repo.check_in_item(chemical_id=chem.id, location_id=loc1.id, capacity=1.0, unit="瓶")
+
+    win = MainWindow(db, settings)
+    qtbot.addWidget(win)
+    iv = win.inventory_view
+    assert iv.table.rowCount() == 1
+
+    # Select row -> populates editor and location_combo
+    iv.table.selectRow(0)
+    assert iv._selected_item_id is not None
+    assert iv.location_combo.currentData() == loc1.id
+
+    # Edit fields (including clearing signal_word & GHS pictograms) and move to loc2 without duplicating item
+    iv.edit_name_zh.setText("鹽酸 (已更新)")
+    iv.edit_signal.setCurrentIndex(0)  # "無" -> None
+    for chk in iv.ghs_checks.values():
+        chk.setChecked(False)
+    iv.location_combo.setCurrentIndex(iv.location_combo.findData(loc2.id))
+    iv._on_register_placement()
+
+    assert iv.table.rowCount() == 1
+    with db.get_session() as session:
+        items = LCSSRepository(session).list_inventory_items()
+        assert len(items) == 1
+        assert items[0].location_id == loc2.id
+        assert items[0].chemical.name_zh == "鹽酸 (已更新)"
+        assert items[0].chemical.signal_word is None
+        assert items[0].chemical.ghs_pictograms == []

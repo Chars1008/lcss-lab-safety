@@ -43,7 +43,7 @@ class LCSSRepository:
             )
         return list(self.session.scalars(stmt).all())
 
-    def upsert_chemical(self, data: ResolvedChemical) -> Chemical:
+    def upsert_chemical(self, data: ResolvedChemical, overwrite_empty: bool = False) -> Chemical:
         chem = self.get_chemical_by_cas(data.cas_number)
         sds_dict = data.sds_payload.model_dump(mode="json") if data.sds_payload else {}
         if chem is None:
@@ -67,14 +67,22 @@ class LCSSRepository:
             )
             self.session.add(chem)
         else:
-            chem.name_zh = data.name_zh or chem.name_zh
-            chem.name_en = data.name_en or chem.name_en
-            chem.formula = data.formula or chem.formula
+            if overwrite_empty:
+                chem.name_zh = data.name_zh
+                chem.name_en = data.name_en
+                chem.formula = data.formula
+                chem.smiles = data.smiles
+                chem.ghs_pictograms = data.ghs_pictograms
+                chem.signal_word = data.signal_word
+            else:
+                chem.name_zh = data.name_zh or chem.name_zh
+                chem.name_en = data.name_en or chem.name_en
+                chem.formula = data.formula or chem.formula
+                chem.smiles = data.smiles or chem.smiles
+                chem.ghs_pictograms = data.ghs_pictograms or chem.ghs_pictograms
+                chem.signal_word = data.signal_word or chem.signal_word
             chem.molecular_weight = data.molecular_weight or chem.molecular_weight
-            chem.smiles = data.smiles or chem.smiles
             chem.inchikey = data.inchikey or chem.inchikey
-            chem.ghs_pictograms = data.ghs_pictograms or chem.ghs_pictograms
-            chem.signal_word = data.signal_word or chem.signal_word
             chem.h_codes = data.h_codes or chem.h_codes
             chem.p_codes = data.p_codes or chem.p_codes
             chem.reactive_groups = data.reactive_groups or chem.reactive_groups
@@ -210,6 +218,35 @@ class LCSSRepository:
                 ))
             ]
         return items
+
+    def get_item_by_id(self, item_id: int) -> Optional[InventoryItem]:
+        return self.session.get(InventoryItem, item_id)
+
+    def update_item_location(
+        self,
+        item_id: int,
+        location_id: Optional[int],
+        override_reason: str = "",
+    ) -> Optional[InventoryItem]:
+        item = self.session.get(InventoryItem, item_id)
+        if item is None:
+            return None
+        old_loc_id = item.location_id
+        item.location_id = location_id
+        self.session.add(
+            InventoryLog(
+                item_id=item.id,
+                action=InventoryAction.CHECK_IN.value,
+                delta_quantity=0.0,
+                from_location_id=old_loc_id,
+                to_location_id=location_id,
+                operator="System",
+                override_warning_reason=override_reason,
+            )
+        )
+        self.session.commit()
+        self.session.refresh(item)
+        return item
 
     def get_item_by_barcode(self, barcode: str) -> Optional[InventoryItem]:
         stmt = (
