@@ -467,3 +467,46 @@ def test_inventory_edit_existing_chemical_and_move_cabinet(qtbot, tmp_path, monk
         assert items[0].chemical.name_zh == "鹽酸 (已更新)"
         assert items[0].chemical.signal_word is None
         assert items[0].chemical.ghs_pictograms == []
+
+
+def test_database_browser_dialog_edit_and_delete(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from app.core.compatibility import CompatibilityEngine
+    from app.ui.widgets.db_browser_dialog import DatabaseBrowserDialog
+
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
+
+    db = init_db(str(tmp_path / "browser.db"))
+    resolver = ChemResolver()
+    with db.get_session() as session:
+        repo = LCSSRepository(session)
+        loc = repo.create_location("Lab", "Cab1", "S1", "GENERAL")
+        c1 = repo.upsert_chemical(resolver.resolve_offline("7647-01-0"))
+        c2 = repo.upsert_chemical(resolver.resolve_offline("64-17-5"))
+        it1 = repo.check_in_item(chemical_id=c1.id, location_id=loc.id, capacity=1.0, unit="瓶")
+        it2 = repo.check_in_item(chemical_id=c2.id, location_id=loc.id, capacity=1.0, unit="瓶")
+        repo.dispose_item(it2.id)  # c2 now has 0 in-stock items (orphaned)
+
+    dlg = DatabaseBrowserDialog(db, CompatibilityEngine(), ui_language="zh-TW")
+    qtbot.addWidget(dlg)
+    assert dlg.chem_table.rowCount() == 2
+    assert dlg.item_table.rowCount() == 2
+
+    # Filter to 0-stock chemicals -> only c2 (Ethanol) appears, purge it
+    dlg.orphan_only_chk.setChecked(True)
+    assert dlg.chem_table.rowCount() == 1
+    dlg._on_purge_orphans()
+    dlg.orphan_only_chk.setChecked(False)
+    assert dlg.chem_table.rowCount() == 1
+
+    # Edit remaining chemical c1 in DB browser
+    dlg.chem_table.selectRow(0)
+    dlg.edit_name_zh.setText("鹽酸測試")
+    dlg._on_save_chemical()
+
+    # Delete remaining chemical permanently
+    dlg.chem_table.selectRow(0)
+    dlg._on_delete_chemicals()
+    assert dlg.chem_table.rowCount() == 0
+    assert dlg.item_table.rowCount() == 0

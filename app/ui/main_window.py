@@ -114,7 +114,12 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.dashboard_view = DashboardView(self.db, self.settings, self.compat_engine)
         self.inventory_view = InventoryView(
-            self.db, self.resolver, self.compat_engine, sds_gen=self.sds_gen, settings=self.settings
+            self.db,
+            self.resolver,
+            self.compat_engine,
+            sds_gen=self.sds_gen,
+            settings=self.settings,
+            on_data_changed=self._refresh_all_views,
         )
         self.compatibility_view = CompatibilityView(self.db, self.compat_engine)
         self.sds_view = SDSView(

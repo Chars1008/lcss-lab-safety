@@ -104,6 +104,63 @@ class LCSSRepository:
         self.session.refresh(chem)
         return chem
 
+    def update_chemical_fields(
+        self,
+        chemical_id: int,
+        cas_number: str,
+        name_zh: str,
+        name_en: str,
+        formula: str,
+        smiles: str,
+        signal_word: Optional[str],
+        control_level: str,
+        reactive_groups: list[str],
+        group_source: str,
+    ) -> Optional[Chemical]:
+        chem = self.get_chemical_by_id(chemical_id)
+        if chem is None:
+            return None
+        chem.cas_number = cas_number.strip()
+        chem.name_zh = name_zh.strip()
+        chem.name_en = name_en.strip()
+        chem.formula = formula.strip()
+        chem.smiles = smiles.strip()
+        chem.signal_word = signal_word
+        chem.control_level = control_level
+        chem.reactive_groups = reactive_groups
+        chem.group_source = group_source
+        self.session.commit()
+        self.session.refresh(chem)
+        return chem
+
+    def delete_chemical(self, chemical_id: int) -> bool:
+        chem = self.get_chemical_by_id(chemical_id)
+        if chem is None:
+            return False
+        item_ids = [it.id for it in chem.inventory_items]
+        if item_ids:
+            children = self.session.scalars(
+                select(InventoryItem).where(InventoryItem.parent_item_id.in_(item_ids))
+            ).all()
+            for ch in children:
+                ch.parent_item_id = None
+        self.session.delete(chem)
+        self.session.commit()
+        return True
+
+    def delete_inventory_item(self, item_id: int) -> bool:
+        item = self.session.get(InventoryItem, item_id)
+        if item is None:
+            return False
+        children = self.session.scalars(
+            select(InventoryItem).where(InventoryItem.parent_item_id == item_id)
+        ).all()
+        for ch in children:
+            ch.parent_item_id = None
+        self.session.delete(item)
+        self.session.commit()
+        return True
+
     # ------------------------------------------------------------------
     # Storage Locations
     # ------------------------------------------------------------------

@@ -28,11 +28,13 @@ from PySide6.QtWidgets import (
 
 from app.config import AppSettings, EXPORTS_DIR
 from app.core.backup import export_bundle_json, export_inventory_csv, import_bundle_json
+from app.core.compatibility import CompatibilityEngine
 from app.core.llm_service import LocalLLMService
 from app.core.updater import GitHubUpdater
 from app.db.database import DatabaseManager
 from app.db.repository import LCSSRepository
 from app.schemas import CabinetType
+from app.ui.widgets.db_browser_dialog import DatabaseBrowserDialog
 from app.ui.workers import AsyncWorker
 
 DEFAULT_OLLAMA_MODELS = ["gemma4:e2b", "gemma4:e4b", "qwen2.5:7b", "gemma2:9b", "llama3.1:8b"]
@@ -149,7 +151,9 @@ class SettingsView(QWidget):
         self.export_json_btn.clicked.connect(self._export_json)
         self.import_json_btn = QPushButton("載入藥品名單與設定 (JSON)")
         self.import_json_btn.clicked.connect(self._import_json)
-        for b in (self.export_csv_btn, self.export_json_btn, self.import_json_btn):
+        self.db_browser_btn = QPushButton("瀏覽／編輯／刪除資料庫資料")
+        self.db_browser_btn.clicked.connect(self._on_open_db_browser)
+        for b in (self.export_csv_btn, self.export_json_btn, self.import_json_btn, self.db_browser_btn):
             io_row.addWidget(b)
         layout.addWidget(self.io_box)
 
@@ -319,6 +323,7 @@ class SettingsView(QWidget):
             self.export_csv_btn.setText("Export Chemical List (CSV)")
             self.export_json_btn.setText("Export Full List & Settings (JSON)")
             self.import_json_btn.setText("Import List & Settings (JSON)")
+            self.db_browser_btn.setText("Browse / Edit / Delete Database")
 
             self.llm_box.setTitle("Local LLM (Ollama) Optional Config — Offline Rule Mode Works 100% Without It")
             self.llm_enabled_chk.setText("Enable Ollama Assisted Translation & Extraction")
@@ -363,6 +368,7 @@ class SettingsView(QWidget):
             self.export_csv_btn.setText("輸出藥品名單 (CSV)")
             self.export_json_btn.setText("輸出完整藥品名單與設定 (JSON)")
             self.import_json_btn.setText("載入藥品名單與設定 (JSON)")
+            self.db_browser_btn.setText("瀏覽／編輯／刪除資料庫資料")
 
             self.llm_box.setTitle("Local LLM（Ollama）選配設定 — 離線純規則模式仍 100% 正常運作")
             self.llm_enabled_chk.setText("啟用 Ollama 輔助翻譯與萃取")
@@ -488,6 +494,16 @@ class SettingsView(QWidget):
             "載入完成",
             f"已載入設定，並匯入 {counts['locations']} 個位置、{counts['chemicals']} 筆藥品主檔、{counts['items']} 筆庫存。",
         )
+
+    def _on_open_db_browser(self) -> None:
+        dlg = DatabaseBrowserDialog(
+            self.db,
+            CompatibilityEngine(),
+            ui_language=self._ui_lang,
+            on_data_changed=self.on_data_imported,
+            parent=self,
+        )
+        dlg.exec()
 
     def _test_ollama(self) -> None:
         self.llm_service.host = self.ollama_host_edit.text().strip().rstrip("/")
