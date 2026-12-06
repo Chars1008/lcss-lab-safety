@@ -153,3 +153,39 @@ def test_citric_acid_plus_solid_dns_must_be_compatible():
         },
     )
     assert issue.level == CompatibilityLevel.COMPATIBLE
+
+
+def test_chloramphenicol_compatible_with_mes_erythromycin_coomassie():
+    from app.core.chem_resolver import ChemResolver
+    engine = CompatibilityEngine()
+
+    # Verify SMARTS fallback excludes dichloroacetamide from RG13 and zwitterionic MES from RG06
+    chl_smarts, _, _ = engine.classify_reactive_groups("", "C1=CC(=CC=C1C(C(CO)NC(=O)C(Cl)Cl)O)[N+](=O)[O-]")
+    assert "RG13" not in chl_smarts
+    mes_smarts, _, _ = engine.classify_reactive_groups("", "C1COCCN1CCS(=O)(=O)O")
+    assert "RG06" not in mes_smarts
+    # Real halogenated solvent (chloroform) still matches RG13
+    chcl3_smarts, _, _ = engine.classify_reactive_groups("", "ClC(Cl)Cl")
+    assert "RG13" in chcl3_smarts
+
+    resolver = ChemResolver()
+    chl = resolver.resolve_offline("56-75-7")
+    assert chl is not None
+    for other_cas in ("4432-31-9", "114-07-8", "6104-59-2"):
+        other = resolver.resolve_offline(other_cas)
+        assert other is not None
+        issue = engine.check_pair(
+            {
+                "cas_number": chl.cas_number,
+                "name_zh": chl.name_zh,
+                "ghs_pictograms": chl.ghs_pictograms,
+                "sds_json": chl.sds_payload.model_dump(),
+            },
+            {
+                "cas_number": other.cas_number,
+                "name_zh": other.name_zh,
+                "ghs_pictograms": other.ghs_pictograms,
+                "sds_json": other.sds_payload.model_dump(),
+            },
+        )
+        assert issue.level == CompatibilityLevel.COMPATIBLE
