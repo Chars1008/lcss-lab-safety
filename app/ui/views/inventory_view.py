@@ -110,12 +110,8 @@ class InventoryView(QWidget):
         self.remove_btn.clicked.connect(self._on_remove_placement)
         self.clear_form_btn = QPushButton("清空右側表單 (手動新增)")
         self.clear_form_btn.clicked.connect(self._clear_form)
-        self.export_pdf_btn = QPushButton("匯出櫃位藥品清單 PDF")
-        self.export_pdf_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold;")
-        self.export_pdf_btn.clicked.connect(self._on_export_cabinet_pdf)
         action_row.addWidget(self.remove_btn)
         action_row.addWidget(self.clear_form_btn)
-        action_row.addWidget(self.export_pdf_btn)
         action_row.addStretch(1)
         left_panel.addLayout(action_row)
         main_layout.addLayout(left_panel, 3)
@@ -611,57 +607,6 @@ class InventoryView(QWidget):
         else:
             QMessageBox.information(self, "登錄成功", "已完成相容性安全檢查並登錄藥品櫃位。")
 
-    def _on_export_cabinet_pdf(self) -> None:
-        filtered = self._filtered_inventory_items()
-        en = self._ui_lang == "en"
-        loc_filter = self.filter_loc_combo.currentData()
-        if isinstance(loc_filter, int):
-            with self.db.get_session() as session:
-                loc_obj = LCSSRepository(session).get_location(loc_filter)
-            cab_title = loc_obj.cabinet_name if loc_obj else self.filter_loc_combo.currentText()
-        elif loc_filter == "UNASSIGNED":
-            cab_title = "Unassigned"
-        else:
-            cab_title = "All Cabinets"
-
-        sig_map = {"危險": "Danger", "警告": "Warning", "無": "None"}
-        rows: list[dict[str, str]] = []
-        for it in filtered:
-            raw_sig = (it.chemical.signal_word or "無") if it.chemical else "無"
-            rows.append(
-                {
-                    "name_zh": it.chemical.name_zh if it.chemical else "",
-                    "name_en": it.chemical.name_en if it.chemical else "",
-                    "cas": it.chemical.cas_number if it.chemical else "",
-                    "signal": sig_map.get(raw_sig, raw_sig),
-                    "control": it.chemical.control_level if it.chemical else "NORMAL",
-                    "ghs": ", ".join(it.chemical.ghs_pictograms) if (it.chemical and it.chemical.ghs_pictograms) else "-",
-                    "location": it.location.display_name if it.location else "Unassigned",
-                }
-            )
-
-        exports_dir = Path(self.settings.exports_dir)
-        exports_dir.mkdir(parents=True, exist_ok=True)
-        safe_cab = re.sub(r'[\\/:*?"<>|\s]+', "_", cab_title).strip("_") or "cabinet"
-        default_name = f"Cabinet_List_{safe_cab}_{datetime.now().strftime('%Y%m%d')}.pdf"
-        dlg_title = "Export Cabinet Chemical List PDF" if en else "匯出櫃位藥品清單 PDF"
-        file_path, _ = QFileDialog.getSaveFileName(
-            self, dlg_title, str(exports_dir / default_name), "PDF Files (*.pdf)"
-        )
-        if not file_path:
-            return
-        out = self.sds_gen.export_cabinet_list_pdf(
-            cabinet_title=cab_title,
-            items=rows,
-            output_path=file_path,
-            lab_name=self.settings.lab_name,
-            language="en" if en else "zh-TW",
-        )
-        if en:
-            QMessageBox.information(self, "Exported", f"Cabinet chemical list PDF saved to:\n{out}")
-        else:
-            QMessageBox.information(self, "匯出成功", f"已匯出櫃位藥品清單 PDF 至：\n{out}")
-
     def _on_remove_placement(self) -> None:
         row = self.table.currentRow()
         if row < 0:
@@ -695,7 +640,6 @@ class InventoryView(QWidget):
             )
             self.remove_btn.setText("Remove Placement")
             self.clear_form_btn.setText("Clear Form (Manual Add)")
-            self.export_pdf_btn.setText("Export Cabinet List PDF")
             self.right_box.setTitle("Chemical Resolver / Manual Edit & Safety Check")
             self.name_lookup_input.setPlaceholderText("Lookup CAS No. by Chinese/English name...")
             self.name_lookup_btn.setText("Lookup CAS")
@@ -729,7 +673,6 @@ class InventoryView(QWidget):
             )
             self.remove_btn.setText("從櫃位移除選取紀錄")
             self.clear_form_btn.setText("清空右側表單 (手動新增)")
-            self.export_pdf_btn.setText("匯出櫃位藥品清單 PDF")
             self.right_box.setTitle("藥品解析／手動編輯與櫃位安全檢查")
             self.name_lookup_input.setPlaceholderText("輸入中/英文品名查詢 CAS No.（例：鹽酸、Ethanol）")
             self.name_lookup_btn.setText("查詢 CAS")

@@ -133,6 +133,8 @@ class MainWindow(QMainWindow):
             self.db,
             self.compat_engine,
             ui_language=self.settings.ui_language,
+            sds_gen=self.sds_gen,
+            settings=self.settings,
             on_data_changed=self._refresh_all_views,
         )
         self.settings_view = SettingsView(

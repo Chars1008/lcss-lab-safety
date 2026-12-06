@@ -387,22 +387,32 @@ def test_unclassified_staging_cabinet_and_cabinet_pdf_export(qtbot, tmp_path, mo
         iv.location_combo.setCurrentIndex(idx)
         iv._on_register_placement()
 
-    # Filter to 未分類 and export printable cabinet PDF
-    f_idx = iv.filter_loc_combo.findData(un_id)
-    assert f_idx >= 0
-    iv.filter_loc_combo.setCurrentIndex(f_idx)
-    assert iv.table.rowCount() == 2
+    # Also create a second cabinet with Ethanol, then multi-select both cabinets in DatabaseView -> 1 PDF
+    with db.get_session() as session:
+        repo = LCSSRepository(session)
+        cab2 = repo.create_location("GEMS Laboratory", "一般櫃", "第 1 層", "GENERAL")
+        eth = repo.upsert_chemical(resolver.resolve_offline("64-17-5"))
+        repo.check_in_item(chemical_id=eth.id, location_id=cab2.id, capacity=1.0, unit="瓶")
 
-    out_pdf = tmp_path / "exports" / "unclassified_list.pdf"
+    dv = win.database_view
+    dv.reload_locations()
+    dv.loc_table.selectAll()
+    assert len(dv.loc_table.selectionModel().selectedRows()) == 2
+
+    out_pdf = tmp_path / "exports" / "multi_cabinet_list.pdf"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(out_pdf), "PDF Files (*.pdf)"))
-    iv._on_export_cabinet_pdf()
+    dv._on_export_cabinets_pdf()
 
     assert out_pdf.exists() and out_pdf.stat().st_size > 1000
     with pymupdf.open(str(out_pdf)) as doc:
-        text = "\n".join(page.get_text("text") for page in doc)
+        import unicodedata
+        text = unicodedata.normalize("NFKC", "\n".join(page.get_text("text") for page in doc))
     assert "7647-01-0" in text
     assert "1310-73-2" in text
-    assert "未分類 Chemical List" in text
+    assert "64-17-5" in text
+    assert "未分類" in text
+    assert "一般櫃" in text
+    assert "Chemical List" in text
     assert "Print Date:" in text
 
 

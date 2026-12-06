@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
+import re
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt
@@ -9,6 +12,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -24,7 +28,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.config import AppSettings
 from app.core.compatibility import CompatibilityEngine
+from app.core.sds_generator import SDSGenerator
 from app.db.database import DatabaseManager
 from app.db.repository import LCSSRepository
 from app.schemas import CabinetType, ControlLevel, ItemStatus
@@ -38,6 +44,8 @@ class DatabaseView(QWidget):
         db: DatabaseManager,
         compat_engine: CompatibilityEngine,
         ui_language: str = "zh-TW",
+        sds_gen: Optional[SDSGenerator] = None,
+        settings: Optional[AppSettings] = None,
         on_data_changed: Optional[Callable[[], None]] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
@@ -45,6 +53,8 @@ class DatabaseView(QWidget):
         self.db = db
         self.compat_engine = compat_engine
         self._ui_lang = "en" if ui_language == "en" else "zh-TW"
+        self.sds_gen = sds_gen or SDSGenerator()
+        self.settings = settings or AppSettings()
         self.on_data_changed = on_data_changed
         self._selected_chem_id: Optional[int] = None
         self._selected_loc_id: Optional[int] = None
@@ -183,7 +193,7 @@ class DatabaseView(QWidget):
         self.loc_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.loc_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.loc_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.loc_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.loc_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.loc_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.loc_table.itemSelectionChanged.connect(self._on_loc_selected)
         loc_layout.addWidget(self.loc_table, 2)
@@ -211,9 +221,13 @@ class DatabaseView(QWidget):
         self.del_loc_btn = QPushButton()
         self.del_loc_btn.setStyleSheet("background: #b91c1c; color: #fff; font-weight: bold; padding: 6px 12px;")
         self.del_loc_btn.clicked.connect(self._on_delete_location)
+        self.export_cabs_pdf_btn = QPushButton()
+        self.export_cabs_pdf_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold; padding: 6px 12px;")
+        self.export_cabs_pdf_btn.clicked.connect(self._on_export_cabinets_pdf)
         loc_btn_row.addWidget(self.add_loc_btn)
         loc_btn_row.addWidget(self.upd_loc_btn)
         loc_btn_row.addWidget(self.del_loc_btn)
+        loc_btn_row.addWidget(self.export_cabs_pdf_btn)
         loc_btn_row.addStretch(1)
         loc_layout.addLayout(loc_btn_row)
 
@@ -267,6 +281,7 @@ class DatabaseView(QWidget):
             self.add_loc_btn.setText("Add Cabinet")
             self.upd_loc_btn.setText("Save Selected Cabinet")
             self.del_loc_btn.setText("Delete Selected Cabinet")
+            self.export_cabs_pdf_btn.setText("Export Selected Cabinets PDF")
         else:
             self.title_lbl.setText("化學品資料庫")
             self.tabs.setTabText(0, "化學品主檔 (Chemicals)")
@@ -304,6 +319,7 @@ class DatabaseView(QWidget):
             self.add_loc_btn.setText("新增櫃位")
             self.upd_loc_btn.setText("儲存修改選取櫃位")
             self.del_loc_btn.setText("刪除選取櫃位")
+            self.export_cabs_pdf_btn.setText("匯出選取櫃位藥品清單 PDF")
 
         self.reload_chemicals()
         self.reload_items()
@@ -620,3 +636,72 @@ class DatabaseView(QWidget):
         self.reload_locations()
         self.reload_items()
         self._notify_changed()
+
+    def _on_export_cabinets_pdf(self) -> None:
+        en = self._ui_lang == "en"
+        selected_rows = sorted({idx.row() for idx in self.loc_table.selectionModel().selectedRows()})
+        if not selected_rows:
+            QMessageBox.warning(
+                self,
+                "Notice" if en else "提醒",
+                "Please select at least one cabinet row (hold Ctrl/Shift to multi-select)."
+                if en
+                else "請先選取至少一個櫃位（可按住 Ctrl 或 Shift 多選）。",
+            )
+            return
+
+        loc_ids: list[int] = []
+        cab_names: list[str] = []
+        for r in selected_rows:
+            cell = self.loc_table.item(r, 0)
+            lid = cell.data(Qt.ItemDataRole.UserRole) if cell else None
+            if lid is not None:
+                loc_ids.append(lid)
+                cab_cell = self.loc_table.item(r, 2)
+                if cab_cell and cab_cell.text():
+                    cab_names.append(cab_cell.text())
+
+        loc_id_set = set(loc_ids)
+        sig_map = {"危險": "Danger", "警告": "Warning", "無": "None"}
+        rows: list[dict[str, str]] = []
+        with self.db.get_session() as session:
+            items = LCSSRepository(session).list_inventory_items(status=ItemStatus.IN_STOCK.value)
+        for it in items:
+            if it.location_id not in loc_id_set:
+                continue
+            raw_sig = (it.chemical.signal_word or "無") if it.chemical else "無"
+            rows.append(
+                {
+                    "name_zh": it.chemical.name_zh if it.chemical else "",
+                    "name_en": it.chemical.name_en if it.chemical else "",
+                    "cas": it.chemical.cas_number if it.chemical else "",
+                    "signal": sig_map.get(raw_sig, raw_sig),
+                    "control": it.chemical.control_level if it.chemical else "NORMAL",
+                    "ghs": ", ".join(it.chemical.ghs_pictograms) if (it.chemical and it.chemical.ghs_pictograms) else "-",
+                    "location": it.location.display_name if it.location else "Unassigned",
+                }
+            )
+
+        cab_title = ", ".join(dict.fromkeys(cab_names)) or "Selected Cabinets"
+        exports_dir = Path(self.settings.exports_dir)
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        safe_cab = re.sub(r'[\\/:*?"<>|\s,]+', "_", cab_title).strip("_")[:48] or "cabinets"
+        default_name = f"Cabinet_List_{safe_cab}_{datetime.now().strftime('%Y%m%d')}.pdf"
+        dlg_title = "Export Selected Cabinets PDF" if en else "匯出選取櫃位藥品清單 PDF"
+        file_path, _ = QFileDialog.getSaveFileName(
+            self, dlg_title, str(exports_dir / default_name), "PDF Files (*.pdf)"
+        )
+        if not file_path:
+            return
+        out = self.sds_gen.export_cabinet_list_pdf(
+            cabinet_title=cab_title,
+            items=rows,
+            output_path=file_path,
+            lab_name=self.settings.lab_name,
+            language="en" if en else "zh-TW",
+        )
+        QMessageBox.information(
+            self,
+            "Exported" if en else "匯出成功",
+            f"Cabinet chemical list PDF saved to:\n{out}" if en else f"已匯出櫃位藥品清單 PDF 至：\n{out}",
+        )
