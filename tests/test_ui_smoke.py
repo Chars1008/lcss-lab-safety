@@ -401,3 +401,25 @@ def test_unclassified_staging_cabinet_and_cabinet_pdf_export(qtbot, tmp_path, mo
     assert "1310-73-2" in text
     assert "未分類 Chemical List" in text
     assert "Print Date:" in text
+
+
+def test_compatibility_matrix_supports_more_than_15_chemicals(qtbot, tmp_path):
+    settings = AppSettings(initialized=True, db_path=str(tmp_path / "matrix_20.db"))
+    db = init_db(settings.db_path)
+    resolver = ChemResolver()
+    cas_list = list(resolver._cas_map.keys())[:18]
+    assert len(cas_list) >= 18
+    with db.get_session() as session:
+        repo = LCSSRepository(session)
+        for cas in cas_list:
+            res = resolver.resolve_offline(cas)
+            if res:
+                repo.upsert_chemical(res)
+
+    win = MainWindow(db, settings)
+    qtbot.addWidget(win)
+    cv = win.compatibility_view
+    cv.reload_chemicals()
+    cv._select_all_and_check()
+    assert cv.matrix_table.rowCount() >= 18
+    assert cv.matrix_table.columnCount() >= 18

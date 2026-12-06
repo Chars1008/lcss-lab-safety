@@ -53,7 +53,7 @@ class CompatibilityView(QWidget):
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
 
-        # Left: Filter by cabinet + Select 2..15 chemicals
+        # Left: Filter by cabinet + Select 2+ chemicals
         left = QWidget()
         left_layout = QVBoxLayout(left)
         self.cab_filter_lbl = QLabel("依存放櫃位篩選：")
@@ -62,7 +62,7 @@ class CompatibilityView(QWidget):
         self.cabinet_filter_combo.currentIndexChanged.connect(self._on_cabinet_filter_changed)
         left_layout.addWidget(self.cabinet_filter_combo)
 
-        self.select_chem_lbl = QLabel("勾選 2～15 種化學品：")
+        self.select_chem_lbl = QLabel("勾選 2 種以上化學品：")
         left_layout.addWidget(self.select_chem_lbl)
         self.chem_list = QListWidget()
         self.chem_list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
@@ -110,7 +110,7 @@ class CompatibilityView(QWidget):
             else "化學相容性檢查矩陣（N × N 互動檢查器）"
         )
         self.cab_filter_lbl.setText("Filter by Cabinet:" if is_en else "依存放櫃位篩選：")
-        self.select_chem_lbl.setText("Select 2–15 Chemicals:" if is_en else "勾選 2～15 種化學品：")
+        self.select_chem_lbl.setText("Select 2+ Chemicals:" if is_en else "勾選 2 種以上化學品：")
         self.detail_lbl.setText(
             "Click any cell to inspect mechanism and segregation advice:"
             if is_en
@@ -175,7 +175,7 @@ class CompatibilityView(QWidget):
             self.chem_list.addItem(item)
 
     def _select_all_and_check(self) -> None:
-        for i in range(min(self.chem_list.count(), 15)):
+        for i in range(self.chem_list.count()):
             self.chem_list.item(i).setSelected(True)
         self.run_matrix()
 
@@ -184,12 +184,14 @@ class CompatibilityView(QWidget):
             it.data(Qt.ItemDataRole.UserRole) for it in self.chem_list.selectedItems()
         ]
         if len(selected) < 2:
-            self.detail_box.setPlainText("請至少選擇 2 種化學品（若此櫃位不足 2 種藥品則無混放衝突）。")
+            self.detail_box.setPlainText(
+                "Please select at least 2 chemicals."
+                if self._ui_lang == "en"
+                else "請至少選擇 2 種化學品（若此櫃位不足 2 種藥品則無混放衝突）。"
+            )
             self.matrix_table.setRowCount(0)
             self.matrix_table.setColumnCount(0)
             return
-        if len(selected) > 15:
-            selected = selected[:15]
 
         is_en = self._ui_lang == "en"
         n = len(selected)
@@ -197,39 +199,43 @@ class CompatibilityView(QWidget):
             ((c["name_en"] or c["name_zh"]) if is_en else (c["name_zh"] or c["name_en"])) or c["cas_number"]
             for c in selected
         ]
-        self.matrix_table.setRowCount(n)
-        self.matrix_table.setColumnCount(n)
-        self.matrix_table.setHorizontalHeaderLabels(names)
-        self.matrix_table.setVerticalHeaderLabels(names)
-        self._issue_lookup.clear()
+        self.matrix_table.setUpdatesEnabled(False)
+        try:
+            self.matrix_table.setRowCount(n)
+            self.matrix_table.setColumnCount(n)
+            self.matrix_table.setHorizontalHeaderLabels(names)
+            self.matrix_table.setVerticalHeaderLabels(names)
+            self._issue_lookup.clear()
 
-        for i in range(n):
-            for j in range(n):
-                if i == j:
-                    cell = QTableWidgetItem("—")
+            for i in range(n):
+                for j in range(n):
+                    if i == j:
+                        cell = QTableWidgetItem("—")
+                        cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                        cell.setBackground(QColor("#f3f4f6"))
+                        cell.setForeground(QColor("#374151"))
+                        self.matrix_table.setItem(i, j, cell)
+                        continue
+                    issue = self.compat_engine.check_pair(selected[i], selected[j])
+                    self._issue_lookup[(i, j)] = issue
+                    if issue.level == CompatibilityLevel.INCOMPATIBLE:
+                        text, bg, fg = ("Incompatible" if is_en else "禁混"), QColor("#fecaca"), QColor("#7f1d1d")
+                    elif issue.level == CompatibilityLevel.CAUTION:
+                        text, bg, fg = ("Caution" if is_en else "警示"), QColor("#fde68a"), QColor("#78350f")
+                    elif issue.level == CompatibilityLevel.UNKNOWN:
+                        text, bg, fg = ("Unknown" if is_en else "未知"), QColor("#e5e7eb"), QColor("#1f2937")
+                    else:
+                        text, bg, fg = ("Compatible" if is_en else "相容"), QColor("#bbf7d0"), QColor("#14532d")
+                    cell = QTableWidgetItem(text)
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    cell.setBackground(QColor("#f3f4f6"))
-                    cell.setForeground(QColor("#374151"))
+                    cell.setBackground(bg)
+                    cell.setForeground(fg)
+                    font = cell.font()
+                    font.setBold(issue.level in (CompatibilityLevel.INCOMPATIBLE, CompatibilityLevel.CAUTION))
+                    cell.setFont(font)
                     self.matrix_table.setItem(i, j, cell)
-                    continue
-                issue = self.compat_engine.check_pair(selected[i], selected[j])
-                self._issue_lookup[(i, j)] = issue
-                if issue.level == CompatibilityLevel.INCOMPATIBLE:
-                    text, bg, fg = ("Incompatible" if is_en else "禁混"), QColor("#fecaca"), QColor("#7f1d1d")
-                elif issue.level == CompatibilityLevel.CAUTION:
-                    text, bg, fg = ("Caution" if is_en else "警示"), QColor("#fde68a"), QColor("#78350f")
-                elif issue.level == CompatibilityLevel.UNKNOWN:
-                    text, bg, fg = ("Unknown" if is_en else "未知"), QColor("#e5e7eb"), QColor("#1f2937")
-                else:
-                    text, bg, fg = ("Compatible" if is_en else "相容"), QColor("#bbf7d0"), QColor("#14532d")
-                cell = QTableWidgetItem(text)
-                cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                cell.setBackground(bg)
-                cell.setForeground(fg)
-                font = cell.font()
-                font.setBold(issue.level in (CompatibilityLevel.INCOMPATIBLE, CompatibilityLevel.CAUTION))
-                cell.setFont(font)
-                self.matrix_table.setItem(i, j, cell)
+        finally:
+            self.matrix_table.setUpdatesEnabled(True)
 
     def _on_cell_clicked(self, row: int, col: int) -> None:
         issue = self._issue_lookup.get((row, col))
