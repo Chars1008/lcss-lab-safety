@@ -206,17 +206,8 @@ class SDSGenerator:
         language: Literal["zh-TW", "en"] = "zh-TW",
     ) -> Path:
         """Export a printable A4 PDF table of all chemicals in a cabinet/filter."""
-        en = language == "en"
-        title = "Cabinet Chemical Inventory List" if en else "藥品櫃化學品清單（列印用）"
-        lbl_lab = "Laboratory" if en else "實驗室"
-        lbl_cab = "Cabinet / Filter" if en else "櫃位／篩選"
-        lbl_cnt = "Total Chemicals" if en else "藥品總數"
-        lbl_gen = "Generated At" if en else "列印時間"
-        headers = (
-            ["#", "Name (ZH)", "Name (EN)", "CAS No.", "Signal", "Control", "GHS", "Location"]
-            if en
-            else ["#", "中文品名", "英文品名", "CAS No.", "警示語", "管制等級", "GHS 圖示", "存放櫃位"]
-        )
+        title = f"{cabinet_title} Chemical List"
+        headers = ["#", "Name (ZH)", "Name (EN)", "CAS No.", "Signal Word", "Control Level", "GHS", "Location"]
         rows_html: list[str] = []
         for idx, row in enumerate(items, 1):
             cells = [
@@ -232,17 +223,18 @@ class SDSGenerator:
             tds = "".join(f"<td>{html_lib.escape(c)}</td>" for c in cells)
             rows_html.append(f"<tr>{tds}</tr>")
         if not rows_html:
-            empty_msg = "No chemicals in this cabinet." if en else "此櫃位目前無任何藥品。"
-            rows_html.append(f"<tr><td colspan='8' style='text-align:center;color:#64748b;'>{empty_msg}</td></tr>")
+            rows_html.append(
+                "<tr><td colspan='8' style='text-align:center;color:#64748b;'>No chemicals in this cabinet.</td></tr>"
+            )
 
         ths = "".join(f"<th>{html_lib.escape(h)}</th>" for h in headers)
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+        date_str = datetime.now().strftime("%Y-%m-%d")
         html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <style>
   body {{ font-family: "Microsoft JhengHei", "Segoe UI", sans-serif; font-size: 9.5pt; color: #0f172a; margin: 14px; }}
   h1 {{ font-size: 14pt; color: #1e3a8a; border-bottom: 2px solid #1e3a8a; padding-bottom: 4px; margin-bottom: 8px; }}
-  .meta {{ font-size: 9pt; color: #334155; margin-bottom: 10px; line-height: 1.5; }}
+  .meta {{ font-size: 9pt; color: #334155; margin-bottom: 10px; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 8pt; }}
   th, td {{ border: 1px solid #cbd5e1; padding: 4px 5px; text-align: left; vertical-align: top; }}
   th {{ background: #e2e8f0; font-weight: bold; }}
@@ -251,12 +243,7 @@ class SDSGenerator:
 </style></head>
 <body>
   <h1>{html_lib.escape(title)}</h1>
-  <div class="meta">
-    <b>{lbl_lab}:</b> {html_lib.escape(lab_name or '-')} &nbsp;|&nbsp;
-    <b>{lbl_cab}:</b> {html_lib.escape(cabinet_title)}<br>
-    <b>{lbl_cnt}:</b> {len(items)} &nbsp;|&nbsp;
-    <b>{lbl_gen}:</b> {now_str}
-  </div>
+  <div class="meta"><b>Print Date:</b> {date_str}</div>
   <table>
     <thead><tr>{ths}</tr></thead>
     <tbody>{"".join(rows_html)}</tbody>

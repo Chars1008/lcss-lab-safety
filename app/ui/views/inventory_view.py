@@ -586,7 +586,16 @@ class InventoryView(QWidget):
     def _on_export_cabinet_pdf(self) -> None:
         filtered = self._filtered_inventory_items()
         en = self._ui_lang == "en"
-        cab_title = self.filter_loc_combo.currentText() or ("All Cabinets" if en else "全部櫃位")
+        loc_filter = self.filter_loc_combo.currentData()
+        if isinstance(loc_filter, int):
+            with self.db.get_session() as session:
+                loc_obj = LCSSRepository(session).get_location(loc_filter)
+            cab_title = loc_obj.cabinet_name if loc_obj else self.filter_loc_combo.currentText()
+        elif loc_filter == "UNASSIGNED":
+            cab_title = "Unassigned"
+        else:
+            cab_title = "All Cabinets"
+
         sig_map = {"危險": "Danger", "警告": "Warning", "無": "None"}
         rows: list[dict[str, str]] = []
         for it in filtered:
@@ -596,10 +605,10 @@ class InventoryView(QWidget):
                     "name_zh": it.chemical.name_zh if it.chemical else "",
                     "name_en": it.chemical.name_en if it.chemical else "",
                     "cas": it.chemical.cas_number if it.chemical else "",
-                    "signal": sig_map.get(raw_sig, raw_sig) if en else raw_sig,
+                    "signal": sig_map.get(raw_sig, raw_sig),
                     "control": it.chemical.control_level if it.chemical else "NORMAL",
                     "ghs": ", ".join(it.chemical.ghs_pictograms) if (it.chemical and it.chemical.ghs_pictograms) else "-",
-                    "location": it.location.display_name if it.location else ("Unassigned" if en else "未指定櫃位"),
+                    "location": it.location.display_name if it.location else "Unassigned",
                 }
             )
 

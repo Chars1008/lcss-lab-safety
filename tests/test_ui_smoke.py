@@ -399,4 +399,5 @@ def test_unclassified_staging_cabinet_and_cabinet_pdf_export(qtbot, tmp_path, mo
         text = "\n".join(page.get_text("text") for page in doc)
     assert "7647-01-0" in text
     assert "1310-73-2" in text
-    assert "未分類" in text
+    assert "未分類 Chemical List" in text
+    assert "Print Date:" in text
