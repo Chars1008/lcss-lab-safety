@@ -35,7 +35,6 @@ from app.db.database import DatabaseManager
 from app.db.repository import LCSSRepository
 from app.schemas import CompatibilityLevel, ControlLevel, GroupSource, ItemStatus, ResolvedChemical
 from app.ui.widgets.common import CompatibilityWarningDialog, GHSPictogramStrip, MoleculePreviewWidget
-from app.ui.widgets.db_browser_dialog import DatabaseBrowserDialog
 from app.ui.workers import AsyncWorker
 
 GHS_CODES = [f"GHS0{i}" for i in range(1, 10)]
@@ -114,12 +113,9 @@ class InventoryView(QWidget):
         self.export_pdf_btn = QPushButton("匯出櫃位藥品清單 PDF")
         self.export_pdf_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold;")
         self.export_pdf_btn.clicked.connect(self._on_export_cabinet_pdf)
-        self.db_browser_btn = QPushButton("資料庫瀏覽與編輯")
-        self.db_browser_btn.clicked.connect(self._on_open_db_browser)
         action_row.addWidget(self.remove_btn)
         action_row.addWidget(self.clear_form_btn)
         action_row.addWidget(self.export_pdf_btn)
-        action_row.addWidget(self.db_browser_btn)
         action_row.addStretch(1)
         left_panel.addLayout(action_row)
         main_layout.addLayout(left_panel, 3)
@@ -666,21 +662,6 @@ class InventoryView(QWidget):
         else:
             QMessageBox.information(self, "匯出成功", f"已匯出櫃位藥品清單 PDF 至：\n{out}")
 
-    def _on_open_db_browser(self) -> None:
-        def _changed() -> None:
-            self.refresh_table()
-            if self.on_data_changed:
-                self.on_data_changed()
-
-        dlg = DatabaseBrowserDialog(
-            self.db,
-            self.compat_engine,
-            ui_language=self._ui_lang,
-            on_data_changed=_changed,
-            parent=self,
-        )
-        dlg.exec()
-
     def _on_remove_placement(self) -> None:
         row = self.table.currentRow()
         if row < 0:
@@ -715,7 +696,6 @@ class InventoryView(QWidget):
             self.remove_btn.setText("Remove Placement")
             self.clear_form_btn.setText("Clear Form (Manual Add)")
             self.export_pdf_btn.setText("Export Cabinet List PDF")
-            self.db_browser_btn.setText("Database Browser")
             self.right_box.setTitle("Chemical Resolver / Manual Edit & Safety Check")
             self.name_lookup_input.setPlaceholderText("Lookup CAS No. by Chinese/English name...")
             self.name_lookup_btn.setText("Lookup CAS")
@@ -750,7 +730,6 @@ class InventoryView(QWidget):
             self.remove_btn.setText("從櫃位移除選取紀錄")
             self.clear_form_btn.setText("清空右側表單 (手動新增)")
             self.export_pdf_btn.setText("匯出櫃位藥品清單 PDF")
-            self.db_browser_btn.setText("資料庫瀏覽與編輯")
             self.right_box.setTitle("藥品解析／手動編輯與櫃位安全檢查")
             self.name_lookup_input.setPlaceholderText("輸入中/英文品名查詢 CAS No.（例：鹽酸、Ethanol）")
             self.name_lookup_btn.setText("查詢 CAS")

@@ -28,6 +28,7 @@ from app.ui.theme import apply_theme, apply_ui_language
 from app.ui.views import (
     CompatibilityView,
     DashboardView,
+    DatabaseView,
     EmergencyProcessView,
     InventoryView,
     SDSView,
@@ -88,6 +89,7 @@ class MainWindow(QMainWindow):
             "⚗️ 相容性矩陣檢查",
             "📄 SDS 與瓶身標籤",
             "🚨 緊急應變流程",
+            "🗄️ 化學品資料庫",
             "⚙️ 設定",
         ])
         sidebar_layout.addWidget(self.nav_list, 1)
@@ -119,7 +121,6 @@ class MainWindow(QMainWindow):
             self.compat_engine,
             sds_gen=self.sds_gen,
             settings=self.settings,
-            on_data_changed=self._refresh_all_views,
         )
         self.compatibility_view = CompatibilityView(self.db, self.compat_engine)
         self.sds_view = SDSView(
@@ -127,6 +128,12 @@ class MainWindow(QMainWindow):
         )
         self.emergency_view = EmergencyProcessView(
             self.db, self.settings, self.resolver, self.sds_gen, self.llm_service
+        )
+        self.database_view = DatabaseView(
+            self.db,
+            self.compat_engine,
+            ui_language=self.settings.ui_language,
+            on_data_changed=self._refresh_all_views,
         )
         self.settings_view = SettingsView(
             self.db,
@@ -142,6 +149,7 @@ class MainWindow(QMainWindow):
             self.compatibility_view,
             self.sds_view,
             self.emergency_view,
+            self.database_view,
             self.settings_view,
         ):
             self.stack.addWidget(view)
@@ -188,6 +196,9 @@ class MainWindow(QMainWindow):
         self.compatibility_view.reload_chemicals()
         self.sds_view.reload_chemicals()
         self.emergency_view.reload_chemicals()
+        self.database_view.reload_chemicals()
+        self.database_view.reload_items()
+        self.database_view.reload_locations()
 
     def _on_tab_changed(self, index: int) -> None:
         self.stack.setCurrentIndex(index)
@@ -203,4 +214,8 @@ class MainWindow(QMainWindow):
         elif index == 4:
             self.emergency_view.reload_chemicals()
         elif index == 5:
+            self.database_view.reload_chemicals()
+            self.database_view.reload_items()
+            self.database_view.reload_locations()
+        elif index == 6:
             self.settings_view.reload_locations_table()

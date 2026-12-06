@@ -19,8 +19,8 @@ def test_main_window_smoke(qtbot, tmp_path):
     qtbot.addWidget(win)
     win.show()
 
-    assert win.nav_list.count() == 6
-    for idx in range(6):
+    assert win.nav_list.count() == 7
+    for idx in range(7):
         win.nav_list.setCurrentRow(idx)
         assert win.stack.currentIndex() == idx
 
@@ -149,7 +149,8 @@ def test_manual_entry_filters_cabinet_matrix_and_saved_sds_list(qtbot, tmp_path)
     # Check updated defaults & nav label
     assert settings.lab_name == "GEMS Laboratory"
     assert settings.ollama_model == "gemma4:e2b"
-    assert win.nav_list.item(5).text() == "⚙️ 設定"
+    assert win.nav_list.item(5).text() == "🗄️ 化學品資料庫"
+    assert win.nav_list.item(6).text() == "⚙️ 設定"
     assert "background-color: #ffffff" in sv.preview_browser.styleSheet()
 
 
@@ -211,7 +212,9 @@ def test_ui_language_dark_light_theme_and_storage_paths(qtbot, tmp_path, monkeyp
     assert "GEMS Laboratory Chemical Safety System" in win.windowTitle()
     assert "Safety Overview" in win.nav_list.item(0).text()
     assert "Emergency Process" in win.nav_list.item(4).text()
-    assert "Settings" in win.nav_list.item(5).text()
+    assert "Chemical Database" in win.nav_list.item(5).text()
+    assert "Settings" in win.nav_list.item(6).text()
+    assert "https://github.com/Chars1008/lcss-lab-safety" in sv.github_link_lbl.text()
     assert win.dashboard_view.title_lbl.text() == "Safety Overview & Guidance"
     assert "Compatibility Check Matrix" in win.compatibility_view.title_lbl.text()
     assert "Filter by Cabinet" in win.compatibility_view.cab_filter_lbl.text()
@@ -471,42 +474,53 @@ def test_inventory_edit_existing_chemical_and_move_cabinet(qtbot, tmp_path, monk
 
 def test_database_browser_dialog_edit_and_delete(qtbot, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
-    from app.core.compatibility import CompatibilityEngine
-    from app.ui.widgets.db_browser_dialog import DatabaseBrowserDialog
 
+    monkeypatch.setattr(AppSettings, "save", lambda self, path=None: tmp_path / "settings.json")
     monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: QMessageBox.StandardButton.Ok)
     monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes)
 
-    db = init_db(str(tmp_path / "browser.db"))
+    settings = AppSettings(initialized=True, db_path=str(tmp_path / "browser.db"))
+    db = init_db(settings.db_path)
     resolver = ChemResolver()
     with db.get_session() as session:
         repo = LCSSRepository(session)
         loc = repo.create_location("Lab", "Cab1", "S1", "GENERAL")
         c1 = repo.upsert_chemical(resolver.resolve_offline("7647-01-0"))
         c2 = repo.upsert_chemical(resolver.resolve_offline("64-17-5"))
-        it1 = repo.check_in_item(chemical_id=c1.id, location_id=loc.id, capacity=1.0, unit="瓶")
+        repo.check_in_item(chemical_id=c1.id, location_id=loc.id, capacity=1.0, unit="瓶")
         it2 = repo.check_in_item(chemical_id=c2.id, location_id=loc.id, capacity=1.0, unit="瓶")
         repo.dispose_item(it2.id)  # c2 now has 0 in-stock items (orphaned)
 
-    dlg = DatabaseBrowserDialog(db, CompatibilityEngine(), ui_language="zh-TW")
-    qtbot.addWidget(dlg)
-    assert dlg.chem_table.rowCount() == 2
-    assert dlg.item_table.rowCount() == 2
+    win = MainWindow(db, settings)
+    qtbot.addWidget(win)
+    dv = win.database_view
+    assert dv.chem_table.rowCount() == 2
+    assert dv.item_table.rowCount() == 2
+    assert dv.loc_table.rowCount() == 2  # Cab1 + 未分類
 
     # Filter to 0-stock chemicals -> only c2 (Ethanol) appears, purge it
-    dlg.orphan_only_chk.setChecked(True)
-    assert dlg.chem_table.rowCount() == 1
-    dlg._on_purge_orphans()
-    dlg.orphan_only_chk.setChecked(False)
-    assert dlg.chem_table.rowCount() == 1
+    dv.orphan_only_chk.setChecked(True)
+    assert dv.chem_table.rowCount() == 1
+    dv._on_purge_orphans()
+    dv.orphan_only_chk.setChecked(False)
+    assert dv.chem_table.rowCount() == 1
 
-    # Edit remaining chemical c1 in DB browser
-    dlg.chem_table.selectRow(0)
-    dlg.edit_name_zh.setText("鹽酸測試")
-    dlg._on_save_chemical()
+    # Edit remaining chemical c1 in Chemical Database view
+    dv.chem_table.selectRow(0)
+    dv.edit_name_zh.setText("鹽酸測試")
+    dv._on_save_chemical()
 
     # Delete remaining chemical permanently
-    dlg.chem_table.selectRow(0)
-    dlg._on_delete_chemicals()
-    assert dlg.chem_table.rowCount() == 0
-    assert dlg.item_table.rowCount() == 0
+    dv.chem_table.selectRow(0)
+    dv._on_delete_chemicals()
+    assert dv.chem_table.rowCount() == 0
+    assert dv.item_table.rowCount() == 0
+
+    # Manage cabinets in Chemical Database view (add & delete)
+    dv.loc_lab_edit.setText("Lab2")
+    dv.loc_cab_edit.setText("TestCab")
+    dv._on_add_location()
+    assert dv.loc_table.rowCount() == 3
+    dv.loc_table.selectRow(0)
+    dv._on_delete_location()
+    assert dv.loc_table.rowCount() == 2

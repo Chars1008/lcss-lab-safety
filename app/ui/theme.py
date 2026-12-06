@@ -58,6 +58,7 @@ NAV_LABELS = {
         "⚗️ 相容性矩陣檢查",
         "📄 SDS 與瓶身標籤",
         "🚨 緊急應變流程",
+        "🗄️ 化學品資料庫",
         "⚙️ 設定",
     ],
     "en": [
@@ -66,6 +67,7 @@ NAV_LABELS = {
         "⚗️ Compatibility Matrix",
         "📄 SDS & Labels",
         "🚨 Emergency Process",
+        "🗄️ Chemical Database",
         "⚙️ Settings",
     ],
 }
@@ -96,4 +98,5 @@ def apply_ui_language(win: "MainWindow", lang: str) -> None:
     win.compatibility_view.set_language(key)
     win.sds_view.set_language(key)
     win.emergency_view.set_language(key)
+    win.database_view.set_language(key)
     win.settings_view.set_language(key)
