@@ -125,6 +125,8 @@ class DashboardView(QWidget):
 
             conflict_count = 0
             for loc in locations:
+                if loc.cabinet_name == "未分類":
+                    continue
                 items = repo.get_items_in_location(loc.id)
                 for it in items:
                     if not it.chemical:

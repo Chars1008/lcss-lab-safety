@@ -23,6 +23,7 @@ from app.core.llm_service import LocalLLMService
 from app.core.pdf_parser import PDFParser
 from app.core.sds_generator import SDSGenerator
 from app.db.database import DatabaseManager
+from app.db.repository import LCSSRepository
 from app.ui.theme import apply_theme, apply_ui_language
 from app.ui.views import (
     CompatibilityView,
@@ -107,9 +108,14 @@ class MainWindow(QMainWindow):
         sidebar_layout.addWidget(self.lang_toggle_btn)
         sidebar_layout.addWidget(self.theme_toggle_btn)
 
+        with self.db.get_session() as session:
+            LCSSRepository(session).ensure_default_unclassified_location(self.settings.lab_name)
+
         self.stack = QStackedWidget()
         self.dashboard_view = DashboardView(self.db, self.settings, self.compat_engine)
-        self.inventory_view = InventoryView(self.db, self.resolver, self.compat_engine)
+        self.inventory_view = InventoryView(
+            self.db, self.resolver, self.compat_engine, sds_gen=self.sds_gen, settings=self.settings
+        )
         self.compatibility_view = CompatibilityView(self.db, self.compat_engine)
         self.sds_view = SDSView(
             self.db, self.settings, self.resolver, self.sds_gen, self.pdf_parser, self.llm_service

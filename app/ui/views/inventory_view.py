@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
+import re
 from typing import Optional
 
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -23,8 +27,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.config import AppSettings
 from app.core.chem_resolver import ChemResolver, validate_cas_checksum
 from app.core.compatibility import CompatibilityEngine
+from app.core.sds_generator import SDSGenerator
 from app.db.database import DatabaseManager
 from app.db.repository import LCSSRepository
 from app.schemas import CompatibilityLevel, ControlLevel, GroupSource, ItemStatus, ResolvedChemical
@@ -42,15 +48,19 @@ class InventoryView(QWidget):
         db: DatabaseManager,
         resolver: ChemResolver,
         compat_engine: CompatibilityEngine,
+        sds_gen: Optional[SDSGenerator] = None,
+        settings: Optional[AppSettings] = None,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
         self.db = db
         self.resolver = resolver
         self.compat_engine = compat_engine
+        self.sds_gen = sds_gen or SDSGenerator()
+        self.settings = settings or AppSettings()
         self.thread_pool = QThreadPool.globalInstance()
         self._current_resolved: Optional[ResolvedChemical] = None
-        self._ui_lang: str = "zh-TW"
+        self._ui_lang: str = self.settings.ui_language
 
         main_layout = QHBoxLayout(self)
 
@@ -97,8 +107,12 @@ class InventoryView(QWidget):
         self.remove_btn.clicked.connect(self._on_remove_placement)
         self.clear_form_btn = QPushButton("清空右側表單 (手動新增)")
         self.clear_form_btn.clicked.connect(self._clear_form)
+        self.export_pdf_btn = QPushButton("匯出櫃位藥品清單 PDF")
+        self.export_pdf_btn.setStyleSheet("background: #0f766e; color: #fff; font-weight: bold;")
+        self.export_pdf_btn.clicked.connect(self._on_export_cabinet_pdf)
         action_row.addWidget(self.remove_btn)
         action_row.addWidget(self.clear_form_btn)
+        action_row.addWidget(self.export_pdf_btn)
         action_row.addStretch(1)
         left_panel.addLayout(action_row)
         main_layout.addLayout(left_panel, 3)
@@ -228,7 +242,7 @@ class InventoryView(QWidget):
                 self.filter_loc_combo.setCurrentIndex(idx)
         self.filter_loc_combo.blockSignals(False)
 
-    def refresh_table(self) -> None:
+    def _filtered_inventory_items(self) -> list:
         query = self.search_input.text().strip()
         loc_filter = self.filter_loc_combo.currentData()
         sig_filter = self.filter_signal_combo.currentData()
@@ -252,6 +266,10 @@ class InventoryView(QWidget):
             if ctrl_filter and ctrl_filter != "ALL" and ctrl_val != ctrl_filter:
                 continue
             filtered.append(it)
+        return filtered
+
+    def refresh_table(self) -> None:
+        filtered = self._filtered_inventory_items()
 
         self.table.setSortingEnabled(False)
         self.table.setRowCount(len(filtered))
@@ -504,50 +522,52 @@ class InventoryView(QWidget):
 
             if loc_id is not None:
                 loc = repo.get_location(loc_id)
-                existing_items = repo.get_items_in_location(loc_id)
-                new_dict = {
-                    "cas_number": chem.cas_number,
-                    "name_zh": chem.name_zh,
-                    "name_en": chem.name_en,
-                    "smiles": chem.smiles,
-                    "reactive_groups": chem.reactive_groups,
-                    "ghs_pictograms": chem.ghs_pictograms,
-                    "h_codes": chem.h_codes,
-                    "sds_json": chem.sds_json,
-                }
-                issues = []
-                for ex in existing_items:
-                    if ex.chemical and ex.chemical_id != chem.id:
-                        ex_dict = {
-                            "cas_number": ex.chemical.cas_number,
-                            "name_zh": ex.chemical.name_zh,
-                            "name_en": ex.chemical.name_en,
-                            "smiles": ex.chemical.smiles,
-                            "reactive_groups": ex.chemical.reactive_groups,
-                            "ghs_pictograms": ex.chemical.ghs_pictograms,
-                            "h_codes": ex.chemical.h_codes,
-                            "sds_json": ex.chemical.sds_json,
-                        }
-                        issue = self.compat_engine.check_pair(new_dict, ex_dict)
-                        if issue.level in (CompatibilityLevel.INCOMPATIBLE, CompatibilityLevel.CAUTION):
-                            issues.append(issue)
+                is_staging = bool(loc and loc.cabinet_name == "未分類")
+                if not is_staging:
+                    existing_items = repo.get_items_in_location(loc_id)
+                    new_dict = {
+                        "cas_number": chem.cas_number,
+                        "name_zh": chem.name_zh,
+                        "name_en": chem.name_en,
+                        "smiles": chem.smiles,
+                        "reactive_groups": chem.reactive_groups,
+                        "ghs_pictograms": chem.ghs_pictograms,
+                        "h_codes": chem.h_codes,
+                        "sds_json": chem.sds_json,
+                    }
+                    issues = []
+                    for ex in existing_items:
+                        if ex.chemical and ex.chemical_id != chem.id:
+                            ex_dict = {
+                                "cas_number": ex.chemical.cas_number,
+                                "name_zh": ex.chemical.name_zh,
+                                "name_en": ex.chemical.name_en,
+                                "smiles": ex.chemical.smiles,
+                                "reactive_groups": ex.chemical.reactive_groups,
+                                "ghs_pictograms": ex.chemical.ghs_pictograms,
+                                "h_codes": ex.chemical.h_codes,
+                                "sds_json": ex.chemical.sds_json,
+                            }
+                            issue = self.compat_engine.check_pair(new_dict, ex_dict)
+                            if issue.level in (CompatibilityLevel.INCOMPATIBLE, CompatibilityLevel.CAUTION):
+                                issues.append(issue)
 
-                cab_warn = ""
-                if loc:
-                    groups, _, _ = self.compat_engine.classify_reactive_groups(
-                        chem.cas_number, chem.smiles, chem.reactive_groups
-                    )
-                    cab_res = self.compat_engine.check_cabinet_suitability(
-                        chem.ghs_pictograms, groups, loc.cabinet_type
-                    )
-                    if not cab_res.compatible:
-                        cab_warn = cab_res.message_zh
+                    cab_warn = ""
+                    if loc:
+                        groups, _, _ = self.compat_engine.classify_reactive_groups(
+                            chem.cas_number, chem.smiles, chem.reactive_groups
+                        )
+                        cab_res = self.compat_engine.check_cabinet_suitability(
+                            chem.ghs_pictograms, groups, loc.cabinet_type
+                        )
+                        if not cab_res.compatible:
+                            cab_warn = cab_res.message_zh
 
-                if issues or cab_warn:
-                    dlg = CompatibilityWarningDialog(issues, cabinet_warning=cab_warn, parent=self)
-                    if dlg.exec() != CompatibilityWarningDialog.DialogCode.Accepted:
-                        return
-                    override_reason = dlg.override_reason
+                    if issues or cab_warn:
+                        dlg = CompatibilityWarningDialog(issues, cabinet_warning=cab_warn, parent=self)
+                        if dlg.exec() != CompatibilityWarningDialog.DialogCode.Accepted:
+                            return
+                        override_reason = dlg.override_reason
 
             repo.check_in_item(
                 chemical_id=chem.id,
@@ -558,7 +578,52 @@ class InventoryView(QWidget):
             )
 
         self.refresh_table()
-        QMessageBox.information(self, "登錄成功", "已完成相容性安全檢查並登錄藥品櫃位。")
+        if self._ui_lang == "en":
+            QMessageBox.information(self, "Registered", "Compatibility check passed and placement saved.")
+        else:
+            QMessageBox.information(self, "登錄成功", "已完成相容性安全檢查並登錄藥品櫃位。")
+
+    def _on_export_cabinet_pdf(self) -> None:
+        filtered = self._filtered_inventory_items()
+        en = self._ui_lang == "en"
+        cab_title = self.filter_loc_combo.currentText() or ("All Cabinets" if en else "全部櫃位")
+        sig_map = {"危險": "Danger", "警告": "Warning", "無": "None"}
+        rows: list[dict[str, str]] = []
+        for it in filtered:
+            raw_sig = (it.chemical.signal_word or "無") if it.chemical else "無"
+            rows.append(
+                {
+                    "name_zh": it.chemical.name_zh if it.chemical else "",
+                    "name_en": it.chemical.name_en if it.chemical else "",
+                    "cas": it.chemical.cas_number if it.chemical else "",
+                    "signal": sig_map.get(raw_sig, raw_sig) if en else raw_sig,
+                    "control": it.chemical.control_level if it.chemical else "NORMAL",
+                    "ghs": ", ".join(it.chemical.ghs_pictograms) if (it.chemical and it.chemical.ghs_pictograms) else "-",
+                    "location": it.location.display_name if it.location else ("Unassigned" if en else "未指定櫃位"),
+                }
+            )
+
+        exports_dir = Path(self.settings.exports_dir)
+        exports_dir.mkdir(parents=True, exist_ok=True)
+        safe_cab = re.sub(r'[\\/:*?"<>|\s]+', "_", cab_title).strip("_") or "cabinet"
+        default_name = f"Cabinet_List_{safe_cab}_{datetime.now().strftime('%Y%m%d')}.pdf"
+        dlg_title = "Export Cabinet Chemical List PDF" if en else "匯出櫃位藥品清單 PDF"
+        file_path, _ = QFileDialog.getSaveFileName(
+            self, dlg_title, str(exports_dir / default_name), "PDF Files (*.pdf)"
+        )
+        if not file_path:
+            return
+        out = self.sds_gen.export_cabinet_list_pdf(
+            cabinet_title=cab_title,
+            items=rows,
+            output_path=file_path,
+            lab_name=self.settings.lab_name,
+            language="en" if en else "zh-TW",
+        )
+        if en:
+            QMessageBox.information(self, "Exported", f"Cabinet chemical list PDF saved to:\n{out}")
+        else:
+            QMessageBox.information(self, "匯出成功", f"已匯出櫃位藥品清單 PDF 至：\n{out}")
 
     def _on_remove_placement(self) -> None:
         row = self.table.currentRow()
@@ -593,6 +658,7 @@ class InventoryView(QWidget):
             )
             self.remove_btn.setText("Remove Placement")
             self.clear_form_btn.setText("Clear Form (Manual Add)")
+            self.export_pdf_btn.setText("Export Cabinet List PDF")
             self.right_box.setTitle("Chemical Resolver / Manual Edit & Safety Check")
             self.name_lookup_input.setPlaceholderText("Lookup CAS No. by Chinese/English name...")
             self.name_lookup_btn.setText("Lookup CAS")
@@ -626,6 +692,7 @@ class InventoryView(QWidget):
             )
             self.remove_btn.setText("從櫃位移除選取紀錄")
             self.clear_form_btn.setText("清空右側表單 (手動新增)")
+            self.export_pdf_btn.setText("匯出櫃位藥品清單 PDF")
             self.right_box.setTitle("藥品解析／手動編輯與櫃位安全檢查")
             self.name_lookup_input.setPlaceholderText("輸入中/英文品名查詢 CAS No.（例：鹽酸、Ethanol）")
             self.name_lookup_btn.setText("查詢 CAS")

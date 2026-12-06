@@ -108,6 +108,20 @@ class LCSSRepository:
     def get_location(self, location_id: int) -> Optional[StorageLocation]:
         return self.session.get(StorageLocation, location_id)
 
+    def ensure_default_unclassified_location(self, lab_name: str = "GEMS Laboratory") -> StorageLocation:
+        """Ensure the default staging cabinet '未分類' exists for pre-storage compatibility checks."""
+        stmt = select(StorageLocation).where(StorageLocation.cabinet_name == "未分類")
+        existing = self.session.scalar(stmt)
+        if existing is not None:
+            return existing
+        return self.create_location(
+            lab_name=lab_name or "GEMS Laboratory",
+            cabinet_name="未分類",
+            shelf_name="暫存區",
+            cabinet_type="GENERAL",
+            notes="尚未入庫暫存藥品（供入庫前相容性檢查用）",
+        )
+
     def create_location(
         self,
         lab_name: str,

@@ -191,6 +191,7 @@ class SetupWizard(QWizard):
                 if enabled:
                     loc = repo.create_location(lab, cname, "第 1 層", ctype)
                     loc_map[ctype] = loc.id
+            repo.ensure_default_unclassified_location(lab)
 
             if self.page_cabinets.chk_demo.isChecked():
                 resolver = ChemResolver()

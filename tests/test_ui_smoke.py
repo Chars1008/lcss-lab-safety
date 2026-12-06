@@ -79,7 +79,8 @@ def test_settings_view_ollama_combo_and_location_table(qtbot, tmp_path, monkeypa
     qtbot.addWidget(win)
     sv = win.settings_view
     sv.reload_locations_table()
-    assert sv.loc_table.rowCount() == 1
+    # 1 created in test + 1 default '未分類' staging cabinet
+    assert sv.loc_table.rowCount() == 2
 
     # Ollama combo has default models and updates llm_service immediately on selection
     assert sv.ollama_model_combo.count() >= 4
@@ -349,3 +350,53 @@ def test_consolidate_multi_vendor_sds_llm():
         assert "Sigma-Aldrich" in merged.supplier_info
         assert "Viton" in merged.ppe_hands
         assert merged.data_source == "OLLAMA_MERGED_2_SDS"
+
+
+def test_unclassified_staging_cabinet_and_cabinet_pdf_export(qtbot, tmp_path, monkeypatch):
+    import pymupdf
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    monkeypatch.setattr(AppSettings, "save", lambda self, path=None: tmp_path / "settings.json")
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: QMessageBox.StandardButton.Ok)
+
+    settings = AppSettings(
+        initialized=True,
+        db_path=str(tmp_path / "staging.db"),
+        exports_dir=str(tmp_path / "exports"),
+    )
+    db = init_db(settings.db_path)
+    win = MainWindow(db, settings)
+    qtbot.addWidget(win)
+
+    with db.get_session() as session:
+        locs = LCSSRepository(session).list_locations()
+        unclassified = [l for l in locs if l.cabinet_name == "未分類"]
+        assert len(unclassified) == 1
+        un_id = unclassified[0].id
+
+    # Stage two incompatible chemicals (HCl and NaOH) into 未分類 without blocking warning
+    iv = win.inventory_view
+    resolver = ChemResolver()
+    for cas in ("7647-01-0", "1310-73-2"):
+        iv._populate_editor(resolver.resolve_offline(cas))
+        idx = iv.location_combo.findData(un_id)
+        assert idx >= 0
+        iv.location_combo.setCurrentIndex(idx)
+        iv._on_register_placement()
+
+    # Filter to 未分類 and export printable cabinet PDF
+    f_idx = iv.filter_loc_combo.findData(un_id)
+    assert f_idx >= 0
+    iv.filter_loc_combo.setCurrentIndex(f_idx)
+    assert iv.table.rowCount() == 2
+
+    out_pdf = tmp_path / "exports" / "unclassified_list.pdf"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a, **_kw: (str(out_pdf), "PDF Files (*.pdf)"))
+    iv._on_export_cabinet_pdf()
+
+    assert out_pdf.exists() and out_pdf.stat().st_size > 1000
+    with pymupdf.open(str(out_pdf)) as doc:
+        text = "\n".join(page.get_text("text") for page in doc)
+    assert "7647-01-0" in text
+    assert "1310-73-2" in text
+    assert "未分類" in text
