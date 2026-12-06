@@ -132,5 +132,6 @@
       "erg_guide": "113"
     }
   },
-  "77-92-9": {"name_zh": "檸檬酸", "name_en": "Citric acid", "formula": "C6H8O7", "mw": 192.12, "smiles": "OC(=O)CC(O)(C(=O)O)CC(=O)O", "groups": ["RG03"], "ghs": ["GHS07"], "signal": "警告", "h": ["H319"], "p": ["P305+P351+P338"]}
+  "77-92-9": {"name_zh": "檸檬酸", "name_en": "Citric acid", "formula": "C6H8O7", "mw": 192.12, "smiles": "OC(=O)CC(O)(C(=O)O)CC(=O)O", "groups": ["RG03"], "ghs": ["GHS07"], "signal": "警告", "h": ["H319"], "p": ["P305+P351+P338"]},
+  "609-99-4": {"name_zh": "3,5-二硝基水楊酸 (DNS)", "name_en": "3,5-Dinitrosalicylic acid", "formula": "C7H4N2O7", "mw": 228.12, "smiles": "C1=C(C=C(C(=C1C(=O)O)O)[N+](=O)[O-])[N+](=O)[O-]", "groups": ["RG03", "RG18"], "ghs": ["GHS05", "GHS07"], "signal": "危險", "h": ["H302", "H315", "H318"], "p": ["P280", "P305+P351+P338"]}
 }

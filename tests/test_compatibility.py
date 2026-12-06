@@ -119,3 +119,37 @@ def test_glycerol_plus_dmso_must_be_compatible():
         },
     )
     assert issue.level == CompatibilityLevel.COMPATIBLE
+
+
+def test_citric_acid_plus_solid_dns_must_be_compatible():
+    from app.core.chem_resolver import ChemResolver
+    engine = CompatibilityEngine()
+
+    # Verify SMARTS fallback does NOT misclassify aromatic nitro as Amine (RG06) or Strong Oxidizer (RG16)
+    smarts_groups, _, _ = engine.classify_reactive_groups(
+        "", "C1=C(C=C(C(=C1C(=O)O)O)[N+](=O)[O-])[N+](=O)[O-]"
+    )
+    assert "RG06" not in smarts_groups
+    assert "RG16" not in smarts_groups
+    assert set(smarts_groups) == {"RG03", "RG18"}
+
+    resolver = ChemResolver()
+    citric = resolver.resolve_offline("77-92-9")
+    dns = resolver.resolve_offline("609-99-4")
+    assert citric is not None and dns is not None
+
+    issue = engine.check_pair(
+        {
+            "cas_number": citric.cas_number,
+            "name_zh": citric.name_zh,
+            "ghs_pictograms": citric.ghs_pictograms,
+            "sds_json": citric.sds_payload.model_dump(),
+        },
+        {
+            "cas_number": dns.cas_number,
+            "name_zh": dns.name_zh,
+            "ghs_pictograms": dns.ghs_pictograms,
+            "sds_json": dns.sds_payload.model_dump(),
+        },
+    )
+    assert issue.level == CompatibilityLevel.COMPATIBLE
