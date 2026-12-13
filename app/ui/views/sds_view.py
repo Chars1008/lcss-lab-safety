@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -131,6 +132,19 @@ class SDSView(QWidget):
         self.epa_no_edit = QLineEdit()
         self.supplier_edit = QLineEdit()
         self.recommended_use_edit = QLineEdit()
+        self.signal_word_combo = QComboBox()
+        self.signal_word_combo.addItem("危險 (Danger)", "危險")
+        self.signal_word_combo.addItem("警告 (Warning)", "警告")
+        self.signal_word_combo.addItem("無 (None)", "無")
+        self.ghs_pictograms_edit = QLineEdit()
+        self.ghs_pictograms_edit.setPlaceholderText("例如：GHS05, GHS07")
+        self.hazard_classes_edit = QTextEdit()
+        self.hazard_classes_edit.setMaximumHeight(68)
+        self.h_codes_edit = QLineEdit()
+        self.h_codes_edit.setPlaceholderText("例如：H314, H318")
+        self.p_codes_edit = QLineEdit()
+        self.p_codes_edit.setPlaceholderText("例如：P280, P305+P351+P338")
+        self.other_hazards_edit = QLineEdit()
         self.synonyms_edit = QLineEdit()
         self.conc_pct_edit = QLineEdit()
         self.preparer_org_edit = QLineEdit()
@@ -138,6 +152,12 @@ class SDSView(QWidget):
         self.f1.addRow("列管編號：", self.epa_no_edit)
         self.f1.addRow("第 1 節 供應商名稱/地址：", self.supplier_edit)
         self.f1.addRow("第 1 節 建議用途：", self.recommended_use_edit)
+        self.f1.addRow("第 2 節 警示語：", self.signal_word_combo)
+        self.f1.addRow("第 2 節 GHS 危害圖示代碼：", self.ghs_pictograms_edit)
+        self.f1.addRow("第 2 節 GHS 危害分類（每行一項）：", self.hazard_classes_edit)
+        self.f1.addRow("第 2 節 危害防範代碼 (H-codes)：", self.h_codes_edit)
+        self.f1.addRow("第 2 節 危害防範措施 (P-codes)：", self.p_codes_edit)
+        self.f1.addRow("第 2 節 其他危害：", self.other_hazards_edit)
         self.f1.addRow("第 3 節 同義名稱：", self.synonyms_edit)
         self.f1.addRow("第 3 節 成分百分比：", self.conc_pct_edit)
         self.f1.addRow("第 16 節 製表者單位：", self.preparer_org_edit)
@@ -409,6 +429,19 @@ class SDSView(QWidget):
         self.epa_no_edit.setText(disp.epa_control_no)
         self.supplier_edit.setText(disp.supplier_info)
         self.recommended_use_edit.setText(disp.recommended_use)
+        sig_idx = self.signal_word_combo.findData(payload.signal_word or "無")
+        self.signal_word_combo.setCurrentIndex(sig_idx if sig_idx >= 0 else 2)
+        self.ghs_pictograms_edit.setText(", ".join(payload.ghs_pictograms or []))
+        disp_classes = list(disp.hazard_classifications or [])
+        if not disp_classes and getattr(disp, "hazard_classification_zh", ""):
+            if disp.hazard_classification_zh != "無":
+                disp_classes = [disp.hazard_classification_zh]
+        self.hazard_classes_edit.setPlainText(
+            "\n".join(c for c in disp_classes if c and c != "無")
+        )
+        self.h_codes_edit.setText(", ".join(payload.h_codes or []))
+        self.p_codes_edit.setText(", ".join(payload.p_codes or []))
+        self.other_hazards_edit.setText(disp.other_hazards or "")
         self.synonyms_edit.setText(disp.synonyms)
         self.conc_pct_edit.setText(disp.concentration_pct)
         self.preparer_org_edit.setText(disp.preparer_org)
@@ -452,11 +485,40 @@ class SDSView(QWidget):
     def _collect_payload(self) -> Optional[SDSPayload]:
         if self._current_payload is None:
             return None
+        signal_word = self.signal_word_combo.currentData() or "無"
+        ghs_pictograms = list(
+            dict.fromkeys(
+                m.upper()
+                for m in re.findall(r"GHS0[1-9]", self.ghs_pictograms_edit.text(), re.IGNORECASE)
+            )
+        )
+        raw_classes = re.split(r"[\n;；]+", self.hazard_classes_edit.toPlainText())
+        hazard_classifications = [c.strip() for c in raw_classes if c.strip() and c.strip() != "無"]
+        hazard_classification_zh = "；".join(hazard_classifications) if hazard_classifications else "無"
+
+        raw_h = re.split(r"[,;；\s]+", self.h_codes_edit.text().strip())
+        h_codes = list(dict.fromkeys(c.strip().upper() for c in raw_h if c.strip()))
+        h_statements_zh = self.resolver.translate_h_codes(h_codes) if h_codes else []
+
+        raw_p = re.split(r"[,;；\s]+", self.p_codes_edit.text().strip())
+        p_codes = list(dict.fromkeys(c.strip().upper() for c in raw_p if c.strip()))
+        p_statements_zh = self.resolver.translate_p_codes(p_codes) if p_codes else []
+
+        other_hazards = self.other_hazards_edit.text().strip() or "－"
         return self._current_payload.model_copy(
             update={
                 "epa_control_no": self.epa_no_edit.text().strip() or "－",
                 "supplier_info": self.supplier_edit.text().strip(),
                 "recommended_use": self.recommended_use_edit.text().strip(),
+                "signal_word": signal_word,
+                "ghs_pictograms": ghs_pictograms,
+                "hazard_classifications": hazard_classifications,
+                "hazard_classification_zh": hazard_classification_zh,
+                "h_codes": h_codes,
+                "h_statements_zh": h_statements_zh,
+                "p_codes": p_codes,
+                "p_statements_zh": p_statements_zh,
+                "other_hazards": other_hazards,
                 "synonyms": self.synonyms_edit.text().strip() or "－",
                 "concentration_pct": self.conc_pct_edit.text().strip() or "100%",
                 "preparer_org": self.preparer_org_edit.text().strip(),
@@ -511,14 +573,32 @@ class SDSView(QWidget):
         html = self.sds_gen.render_sds_html(payload, language=lang or "zh-TW")
         self.preview_browser.setHtml(html)
 
+    def _persist_sds_payload(self, payload: SDSPayload) -> None:
+        if self._current_chem_id is None:
+            return
+        with self.db.get_session() as session:
+            repo = LCSSRepository(session)
+            chem = repo.update_chemical_sds(self._current_chem_id, payload.model_dump(mode="json"))
+            if chem is not None:
+                chem.signal_word = payload.signal_word or "無"
+                chem.ghs_pictograms = list(payload.ghs_pictograms or [])
+                chem.h_codes = list(payload.h_codes or [])
+                chem.p_codes = list(payload.p_codes or [])
+                session.commit()
+
     def _on_save_sds(self) -> None:
         payload = self._collect_payload()
         if payload is None or self._current_chem_id is None:
             return
         self._current_payload = payload
-        with self.db.get_session() as session:
-            LCSSRepository(session).update_chemical_sds(self._current_chem_id, payload.model_dump(mode="json"))
-        self.status_lbl.setText("已儲存完整 16 節 SDS 修改至本地資料庫。")
+        self.ghs_strip.set_pictograms(payload.ghs_pictograms)
+        self._persist_sds_payload(payload)
+        self._update_preview_html(payload)
+        self.status_lbl.setText(
+            "Saved 16-section SDS edits to local database."
+            if self._ui_lang == "en"
+            else "已儲存完整 16 節 SDS 修改至本地資料庫。"
+        )
 
     def _on_export_sds_pdf(self) -> None:
         payload = self._collect_payload()
@@ -699,11 +779,7 @@ class SDSView(QWidget):
     def _on_consolidate_done(self, updated: SDSPayload) -> None:
         self.consolidate_btn.setEnabled(True)
         self._populate_form(updated)
-        if self._current_chem_id is not None:
-            with self.db.get_session() as session:
-                LCSSRepository(session).update_chemical_sds(
-                    self._current_chem_id, updated.model_dump(mode="json")
-                )
+        self._persist_sds_payload(updated)
         self.reload_chemicals()
         if self.llm_service.last_error:
             self.status_lbl.setText(f"Ollama 彙整失敗：{self.llm_service.last_error}")
@@ -772,6 +848,18 @@ class SDSView(QWidget):
             _set_form_label(self.f1, self.epa_no_edit, "EPA Control No.:")
             _set_form_label(self.f1, self.supplier_edit, "Sec 1 Supplier Name/Address:")
             _set_form_label(self.f1, self.recommended_use_edit, "Sec 1 Recommended Use:")
+            _set_form_label(self.f1, self.signal_word_combo, "Sec 2 Signal Word:")
+            _set_form_label(self.f1, self.ghs_pictograms_edit, "Sec 2 GHS Pictograms:")
+            _set_form_label(self.f1, self.hazard_classes_edit, "Sec 2 GHS Classification (1/line):")
+            _set_form_label(self.f1, self.h_codes_edit, "Sec 2 H-codes:")
+            _set_form_label(self.f1, self.p_codes_edit, "Sec 2 P-codes:")
+            _set_form_label(self.f1, self.other_hazards_edit, "Sec 2 Other Hazards:")
+            self.signal_word_combo.setItemText(0, "Danger")
+            self.signal_word_combo.setItemText(1, "Warning")
+            self.signal_word_combo.setItemText(2, "None")
+            self.ghs_pictograms_edit.setPlaceholderText("e.g. GHS05, GHS07")
+            self.h_codes_edit.setPlaceholderText("e.g. H314, H318")
+            self.p_codes_edit.setPlaceholderText("e.g. P280, P305+P351+P338")
             _set_form_label(self.f1, self.synonyms_edit, "Sec 3 Synonyms:")
             _set_form_label(self.f1, self.conc_pct_edit, "Sec 3 Concentration %:")
             _set_form_label(self.f1, self.preparer_org_edit, "Sec 16 Preparer Org:")
@@ -839,6 +927,18 @@ class SDSView(QWidget):
             _set_form_label(self.f1, self.epa_no_edit, "列管編號：")
             _set_form_label(self.f1, self.supplier_edit, "第 1 節 供應商名稱/地址：")
             _set_form_label(self.f1, self.recommended_use_edit, "第 1 節 建議用途：")
+            _set_form_label(self.f1, self.signal_word_combo, "第 2 節 警示語：")
+            _set_form_label(self.f1, self.ghs_pictograms_edit, "第 2 節 GHS 危害圖示代碼：")
+            _set_form_label(self.f1, self.hazard_classes_edit, "第 2 節 GHS 危害分類（每行一項）：")
+            _set_form_label(self.f1, self.h_codes_edit, "第 2 節 危害防範代碼 (H-codes)：")
+            _set_form_label(self.f1, self.p_codes_edit, "第 2 節 危害防範措施 (P-codes)：")
+            _set_form_label(self.f1, self.other_hazards_edit, "第 2 節 其他危害：")
+            self.signal_word_combo.setItemText(0, "危險 (Danger)")
+            self.signal_word_combo.setItemText(1, "警告 (Warning)")
+            self.signal_word_combo.setItemText(2, "無 (None)")
+            self.ghs_pictograms_edit.setPlaceholderText("例如：GHS05, GHS07")
+            self.h_codes_edit.setPlaceholderText("例如：H314, H318")
+            self.p_codes_edit.setPlaceholderText("例如：P280, P305+P351+P338")
             _set_form_label(self.f1, self.synonyms_edit, "第 3 節 同義名稱：")
             _set_form_label(self.f1, self.conc_pct_edit, "第 3 節 成分百分比：")
             _set_form_label(self.f1, self.preparer_org_edit, "第 16 節 製表者單位：")

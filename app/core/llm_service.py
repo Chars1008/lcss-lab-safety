@@ -446,17 +446,47 @@ class LocalLLMService:
     ) -> SDSPayload:
         """Consolidate multiple vendor SDS PDF texts into a single unified SDSPayload via Ollama.
 
-        Preserves deterministic safety identifiers (CAS, GHS pictograms, H/P codes, signal word).
+        Combines deterministic regex extraction (GHS pictograms, H/P codes, signal word) from
+        the full vendor PDF texts with Ollama structured extraction for all 16-section fields.
         Takes the most protective/conservative safety guidance when vendors differ.
         """
         if not self.enabled or not supplier_texts:
             return base_sds
 
+        # 1. Deterministic union extraction across full vendor PDFs (never miss H/P/GHS codes)
+        h_pat = re.compile(r"\bH[234]\d{2}(?:\s*\+\s*H?[234]\d{2}|[A-Za-z]{1,2})*\b")
+        p_pat = re.compile(r"\bP[1-5]\d{2}(?:\s*\+\s*P?[1-5]\d{2})*\b")
+        ghs_pat = re.compile(r"\bGHS0[1-9]\b")
+
+        merged_h: set[str] = set(base_sds.h_codes or [])
+        merged_p: set[str] = set(base_sds.p_codes or [])
+        merged_ghs: set[str] = set(base_sds.ghs_pictograms or [])
+        merged_signal: Optional[str] = base_sds.signal_word
+
+        for _vname, raw_text in supplier_texts:
+            txt = raw_text or ""
+            for m in h_pat.findall(txt):
+                merged_h.add(re.sub(r"\s+", "", m))
+            for m in p_pat.findall(txt):
+                merged_p.add(re.sub(r"\s+", "", m))
+            for m in ghs_pat.findall(txt):
+                merged_ghs.add(m)
+            if re.search(r"\bDanger\b|危險", txt):
+                merged_signal = "危險"
+            elif re.search(r"\bWarning\b|警告", txt) and merged_signal != "危險":
+                merged_signal = "警告"
+
         lang_note = "English" if language == "en" else "Traditional Chinese (繁體中文)"
-        max_chars_each = max(1800, 9000 // max(1, len(supplier_texts)))
+        max_chars_each = max(2500, 12000 // max(1, len(supplier_texts)))
         vendor_blocks: list[str] = []
         for idx, (vendor_name, raw_text) in enumerate(supplier_texts, 1):
-            snippet = (raw_text or "").strip()[:max_chars_each]
+            cleaned = (raw_text or "").strip()
+            if len(cleaned) > max_chars_each:
+                head_len = int(max_chars_each * 0.6)
+                tail_len = max_chars_each - head_len
+                snippet = f"{cleaned[:head_len]}\n...[middle omitted]...\n{cleaned[-tail_len:]}"
+            else:
+                snippet = cleaned
             vendor_blocks.append(f"--- Vendor SDS #{idx}: {vendor_name} ---\n{snippet}")
 
         target_fields = [
@@ -464,6 +494,9 @@ class LocalLLMService:
             "recommended_use",
             "synonyms",
             "concentration_pct",
+            "signal_word",
+            "hazard_classifications",
+            "other_hazards",
             "first_aid_ingestion",
             "first_aid_inhalation",
             "first_aid_eye",
@@ -501,10 +534,11 @@ class LocalLLMService:
             "You are a chemical safety specialist. Consolidate the following supplier SDS documents "
             f"for {base_sds.name_en or base_sds.name_zh} (CAS: {base_sds.cas_number}) into ONE unified SDS.\n"
             "Rules:\n"
-            f"1. Write all values in {lang_note}.\n"
-            "2. When suppliers differ on hazards, PPE, exposure limits, or first-aid, choose the most protective/conservative information and reconcile physical properties.\n"
-            "3. For supplier_info, list all consolidated vendor names.\n"
-            "4. Output ONLY a valid JSON object containing any of these keys (omit unknown keys or use empty string):\n"
+            f"1. Write all text values in {lang_note}.\n"
+            "2. For hazard_classifications, output a JSON array of ALL GHS hazard classification categories mentioned across all vendors (e.g. [\"Skin corrosion/irritation, Category 1\", ...]).\n"
+            "3. When suppliers differ on hazards, PPE, exposure limits, or first-aid, choose the most protective/conservative information and reconcile physical properties.\n"
+            "4. For supplier_info, list all consolidated vendor names.\n"
+            "5. Output ONLY a valid JSON object containing any of these keys (omit unknown keys or use empty string):\n"
             f"{json.dumps(target_fields)}\n\n"
             + "\n\n".join(vendor_blocks)
         )
@@ -538,9 +572,60 @@ class LocalLLMService:
 
             updates: dict[str, Any] = {}
             for k in target_fields:
+                if k in ("hazard_classifications", "signal_word"):
+                    continue
                 val = parsed.get(k)
                 if isinstance(val, str) and val.strip() and val.strip() not in ("N/A", "Unknown", "－"):
                     updates[k] = val.strip()
+
+            # Merge signal word (LLM + regex, Danger > Warning)
+            llm_sig = str(parsed.get("signal_word") or "").strip().lower()
+            if "danger" in llm_sig or "危險" in llm_sig:
+                merged_signal = "危險"
+            elif ("warning" in llm_sig or "警告" in llm_sig) and merged_signal != "危險":
+                merged_signal = "警告"
+            if merged_signal:
+                updates["signal_word"] = merged_signal
+
+            # Merge deterministic H/P/GHS codes
+            sorted_h = sorted(merged_h)
+            sorted_p = sorted(merged_p)
+            sorted_ghs = sorted(merged_ghs)
+            if sorted_h:
+                updates["h_codes"] = sorted_h
+            if sorted_p:
+                updates["p_codes"] = sorted_p
+            if sorted_ghs:
+                updates["ghs_pictograms"] = sorted_ghs
+
+            # Merge hazard classifications (LLM list + inferred from H-codes)
+            from app.core.chem_resolver import ChemResolver
+
+            resolver = ChemResolver()
+            if sorted_h:
+                updates["h_statements_zh"] = resolver.translate_h_codes(sorted_h)
+            if sorted_p:
+                updates["p_statements_zh"] = resolver.translate_p_codes(sorted_p)
+
+            llm_classes_raw = parsed.get("hazard_classifications")
+            merged_classes: list[str] = list(base_sds.hazard_classifications or [])
+            if isinstance(llm_classes_raw, list):
+                for item in llm_classes_raw:
+                    s = str(item).strip()
+                    if s and s not in merged_classes:
+                        merged_classes.append(s)
+            elif isinstance(llm_classes_raw, str) and llm_classes_raw.strip():
+                for part in re.split(r"[\n;；]+", llm_classes_raw):
+                    s = part.strip()
+                    if s and s not in merged_classes:
+                        merged_classes.append(s)
+            for inf_cls in resolver.infer_hazard_classifications(sorted_h, language=language):
+                if inf_cls not in merged_classes:
+                    merged_classes.append(inf_cls)
+            if merged_classes:
+                updates["hazard_classifications"] = merged_classes
+                updates["hazard_classification_zh"] = "；".join(merged_classes)
+
             if not updates:
                 return base_sds
             updates["data_source"] = f"OLLAMA_MERGED_{len(supplier_texts)}_SDS"

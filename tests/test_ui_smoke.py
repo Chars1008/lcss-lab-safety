@@ -354,6 +354,102 @@ def test_consolidate_multi_vendor_sds_llm():
         assert "Viton" in merged.ppe_hands
         assert merged.data_source == "OLLAMA_MERGED_2_SDS"
 
+    # Empty/mixture base_sds should still preserve all GHS codes, H/P codes, and classifications from vendor PDFs
+    empty_base = base_sds.model_copy(
+        update={
+            "cas_number": "MIX-2026-001",
+            "signal_word": "無",
+            "ghs_pictograms": [],
+            "h_codes": [],
+            "h_statements_zh": [],
+            "p_codes": [],
+            "p_statements_zh": [],
+            "hazard_classifications": [],
+            "hazard_classification_zh": "無",
+        }
+    )
+    with respx.mock:
+        respx.post("http://localhost:11434/api/generate").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "response": json.dumps(
+                        {
+                            "signal_word": "Danger",
+                            "hazard_classifications": [
+                                "Skin corrosion, Category 1B",
+                                "Serious eye damage, Category 1",
+                            ],
+                            "other_hazards": "Corrosive to metals.",
+                        }
+                    )
+                },
+            )
+        )
+        merged_mix = llm.consolidate_supplier_sds(
+            empty_base,
+            [
+                ("VendorA.pdf", "Section 2 Hazards: Signal word: Danger. GHS05. H314. P280."),
+                ("VendorB.pdf", "Section 2: GHS07, H318, P305+P351+P338."),
+            ],
+            language="en",
+        )
+        assert merged_mix.signal_word == "危險"
+        assert "GHS05" in merged_mix.ghs_pictograms
+        assert "GHS07" in merged_mix.ghs_pictograms
+        assert "H314" in merged_mix.h_codes
+        assert "H318" in merged_mix.h_codes
+        assert "P280" in merged_mix.p_codes
+        assert "P305+P351+P338" in merged_mix.p_codes
+        assert any("Skin corrosion" in c for c in merged_mix.hazard_classifications)
+        assert any("Serious eye damage" in c for c in merged_mix.hazard_classifications)
+
+
+def test_sds_view_manual_section2_editing(qtbot, tmp_path):
+    from app.config import AppSettings
+    from app.db.database import DatabaseManager
+    from app.db.repository import LCSSRepository
+    from app.ui.main_window import MainWindow
+
+    db = DatabaseManager(db_path=tmp_path / "test_sec2.db")
+    db.init_db()
+    win = MainWindow(db=db, settings=AppSettings())
+    qtbot.addWidget(win)
+    win.show()
+
+    with db.get_session() as session:
+        chem = LCSSRepository(session).upsert_chemical(
+            ChemResolver().resolve_offline("7647-01-0", language="zh-TW")
+        )
+        chem_id = chem.id
+
+    win.sds_view.reload_chemicals()
+    sv = win.sds_view
+    sv.chem_combo.setCurrentIndex(sv.chem_combo.findData(chem_id))
+    sv.signal_word_combo.setCurrentIndex(sv.signal_word_combo.findData("警告"))
+    sv.ghs_pictograms_edit.setText("GHS07, GHS08")
+    sv.hazard_classes_edit.setPlainText("急毒性物質(吞食) 第4級\n致癌物質 第2級")
+    sv.h_codes_edit.setText("H302, H351")
+    sv.p_codes_edit.setText("P280, P301+P312")
+    sv.other_hazards_edit.setText("自訂額外危害說明")
+    sv._on_save_sds()
+
+    assert sv._current_payload is not None
+    assert sv._current_payload.signal_word == "警告"
+    assert sv._current_payload.ghs_pictograms == ["GHS07", "GHS08"]
+    assert sv._current_payload.h_codes == ["H302", "H351"]
+    assert sv._current_payload.p_codes == ["P280", "P301+P312"]
+    assert len(sv._current_payload.hazard_classifications) == 2
+
+    with db.get_session() as session:
+        updated_chem = LCSSRepository(session).get_chemical_by_id(chem_id)
+        assert updated_chem is not None
+        assert updated_chem.signal_word == "警告"
+        assert updated_chem.ghs_pictograms == ["GHS07", "GHS08"]
+        assert updated_chem.h_codes == ["H302", "H351"]
+        assert updated_chem.p_codes == ["P280", "P301+P312"]
+        assert updated_chem.sds_json["other_hazards"] == "自訂額外危害說明"
+
 
 def test_unclassified_staging_cabinet_and_cabinet_pdf_export(qtbot, tmp_path, monkeypatch):
     import pymupdf
