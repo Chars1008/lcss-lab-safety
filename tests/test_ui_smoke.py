@@ -563,3 +563,13 @@ def test_manual_mixture_without_cas_number(qtbot, tmp_path, monkeypatch):
         assert len(chems) == 1
         assert chems[0].cas_number == generated_cas
         assert chems[0].ghs_pictograms == ["GHS07"]
+
+    from app.core.sds_generator import SDSGenerator
+    from app.schemas import SDSPayload
+    gen = SDSGenerator()
+    mix_sds = SDSPayload(cas_number=generated_cas, name_zh="細胞裂解緩衝液", name_en="RIPA Lysis Buffer")
+    html_zh = gen.render_sds_html(mix_sds, language="zh-TW")
+    html_en = gen.render_sds_html(mix_sds, language="en")
+    assert "內部管理編號" in html_zh
+    assert "化學文摘社登記號碼 (CAS No.)" not in html_zh
+    assert "Internal Management ID" in html_en

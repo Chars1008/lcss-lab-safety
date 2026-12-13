@@ -93,7 +93,7 @@
   <div class="doc-title">安全資料表</div>
   <div class="doc-meta">
     <span>列管編號：{{ sds.epa_control_no }}</span>
-    <span>CAS No.：{{ sds.cas_number }} ｜ 製表日期：{{ sds.prepare_date or generated_at_str[:10] }}</span>
+    <span>{% if sds.cas_number.startswith("MIX-") %}內部管理編號{% else %}CAS No.{% endif %}：{{ sds.cas_number }} ｜ 製表日期：{{ sds.prepare_date or generated_at_str[:10] }}</span>
   </div>
   <div class="disclaimer-top">
     系統彙整內部參考版（資料來源：{{ sds.data_source }} / PubChem / 台灣 GHS，正式法規依據請以供應商原廠 SDS 為準）
@@ -149,7 +149,7 @@
   <table class="sds-box">
     <tr><th>中英文名稱：</th><td>{{ sds.name_zh }}{% if sds.name_en %} ({{ sds.name_en }}){% endif %}</td></tr>
     <tr><th>同義名稱：</th><td>{{ sds.synonyms }}</td></tr>
-    <tr><th>化學文摘社登記號碼 (CAS No.)：</th><td>{{ sds.cas_number }}{% if sds.formula %}（分子式：{{ sds.formula }}，分子量：{{ sds.molecular_weight or "—" }}）{% endif %}</td></tr>
+    <tr><th>{% if sds.cas_number.startswith("MIX-") %}內部管理編號：{% else %}化學文摘社登記號碼 (CAS No.)：{% endif %}</th><td>{{ sds.cas_number }}{% if sds.formula %}（分子式：{{ sds.formula }}，分子量：{{ sds.molecular_weight or "—" }}）{% endif %}</td></tr>
     <tr><th>危害成分 (成分百分比)：</th><td>{{ sds.concentration_pct }}（{{ sds.composition_note }}）</td></tr>
   </table>
 

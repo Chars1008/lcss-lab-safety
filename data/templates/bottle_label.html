@@ -32,7 +32,7 @@
     {% endif %}
 
     <div class="meta">
-      {% if label.cas_number %}<div><b>CAS No.：</b>{{ label.cas_number }}</div>{% endif %}
+      {% if label.cas_number %}<div><b>{% if label.cas_number.startswith("MIX-") %}內部管理編號 / ID{% else %}CAS No.{% endif %}：</b>{{ label.cas_number }}</div>{% endif %}
       {% if label.formula %}<div><b>分子式 / Formula：</b>{{ label.formula }}</div>{% endif %}
       {% if label.molecular_weight %}<div><b>分子量 / MW：</b>{{ label.molecular_weight }} g/mol</div>{% endif %}
       {% if label.concentration %}<div><b>濃度 / Conc.：</b>{{ label.concentration }}</div>{% endif %}

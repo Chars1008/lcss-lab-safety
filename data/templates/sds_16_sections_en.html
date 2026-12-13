@@ -93,7 +93,7 @@
   <div class="doc-title">SAFETY DATA SHEET</div>
   <div class="doc-meta">
     <span>Control No.: {{ sds.epa_control_no }}</span>
-    <span>CAS No.: {{ sds.cas_number }} | Revision Date: {{ sds.prepare_date or generated_at_str[:10] }}</span>
+    <span>{% if sds.cas_number.startswith("MIX-") %}Internal Mgmt ID{% else %}CAS No.{% endif %}: {{ sds.cas_number }} | Revision Date: {{ sds.prepare_date or generated_at_str[:10] }}</span>
   </div>
   <div class="disclaimer-top">
     Internal Reference Edition (Data Source: {{ sds.data_source }} / PubChem / Taiwan GHS. Refer to official supplier SDS for regulatory compliance.)
@@ -149,7 +149,7 @@
   <table class="sds-box">
     <tr><th>Substance Name:</th><td>{{ sds.name_en or sds.name_zh }}</td></tr>
     <tr><th>Synonyms:</th><td>{{ sds.synonyms }}</td></tr>
-    <tr><th>CAS No.:</th><td>{{ sds.cas_number }}{% if sds.formula %} (Formula: {{ sds.formula }}, MW: {{ sds.molecular_weight or "-" }}){% endif %}</td></tr>
+    <tr><th>{% if sds.cas_number.startswith("MIX-") %}Internal Management ID:{% else %}CAS No.:{% endif %}</th><td>{{ sds.cas_number }}{% if sds.formula %} (Formula: {{ sds.formula }}, MW: {{ sds.molecular_weight or "-" }}){% endif %}</td></tr>
     <tr><th>Concentration (%):</th><td>{{ sds.concentration_pct }}</td></tr>
   </table>
 
