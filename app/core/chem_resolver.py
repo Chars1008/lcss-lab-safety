@@ -144,13 +144,43 @@ class ChemResolver:
             return json.loads(path.read_text(encoding="utf-8"))
         return default
 
+    @staticmethod
+    def _lookup_hp_code(code: str, table: dict[str, str], joiner: str = "") -> Optional[str]:
+        raw = code.strip()
+        if not raw:
+            return None
+        if raw in table:
+            return table[raw]
+        upper = raw.upper()
+        if upper in table:
+            return table[upper]
+        if "+" in raw:
+            parts = [p.strip() for p in raw.split("+") if p.strip()]
+            translated = [
+                table.get(p) or table.get(p.upper())
+                for p in parts
+            ]
+            if all(translated):
+                return joiner.join(t for t in translated if t)
+        if len(raw) > 4 and raw[:4].upper() in table:
+            return table[raw[:4].upper()]
+        return None
+
     def translate_h_codes(self, h_codes: list[str]) -> list[str]:
         table = self._hp_zh.get("h_codes", {})
-        return [f"{code}：{table[code]}" if code in table else code for code in h_codes]
+        out: list[str] = []
+        for code in h_codes:
+            desc = self._lookup_hp_code(code, table, joiner="；")
+            out.append(f"{code}：{desc}" if desc else code)
+        return out
 
     def translate_p_codes(self, p_codes: list[str]) -> list[str]:
         table = self._hp_zh.get("p_codes", {})
-        return [f"{code}：{table[code]}" if code in table else code for code in p_codes]
+        out: list[str] = []
+        for code in p_codes:
+            desc = self._lookup_hp_code(code, table, joiner="")
+            out.append(f"{code}：{desc}" if desc else code)
+        return out
 
     def lookup_cas_by_name(
         self,

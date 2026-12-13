@@ -183,3 +183,28 @@ def test_naoh_and_koh_sds_do_not_list_strong_base_as_incompatible():
         assert "強鹼" not in avoid
         assert "強非氧化性酸" in avoid
         assert "鹵代有機溶劑" in avoid
+
+
+def test_full_ghs_p_code_descriptions_and_live_retranslation():
+    resolver = ChemResolver()
+    gen = SDSGenerator()
+    sample_p = ["P264", "P264+P265", "P270", "P302+P352", "P302+P361+P354", "P403+P233", "P405", "P501"]
+    zh_p = resolver.translate_p_codes(sample_p)
+    assert all("：" in item for item in zh_p), f"Bare P-codes found: {zh_p}"
+
+    # Legacy saved SDS with bare P-codes in p_statements_zh should render full descriptions
+    base = resolver.resolve_offline("64-17-5").sds_payload
+    legacy_sds = base.model_copy(
+        update={
+            "p_codes": ["P264", "P302+P352", "P501"],
+            "p_statements_zh": ["P264", "P302+P352", "P501"],
+        }
+    )
+    html_zh = gen.render_sds_html(legacy_sds, language="zh-TW")
+    assert "P264：處置後徹底清洗手部" in html_zh
+    assert "P302+P352：如皮膚沾染" in html_zh
+    assert "P501：內容物／容器之處置" in html_zh
+
+    html_en = gen.render_sds_html(legacy_sds, language="en")
+    assert "P264: Wash hands thoroughly after handling." in html_en
+    assert "P501: Dispose of contents/container" in html_en

@@ -46,6 +46,35 @@ class SDSGenerator:
             if hp_en_path.exists()
             else {"h_codes": {}, "p_codes": {}}
         )
+        hp_zh_path = self.data_dir / "ghs_hp_zh_tw.json"
+        self._hp_zh = (
+            json.loads(hp_zh_path.read_text(encoding="utf-8"))
+            if hp_zh_path.exists()
+            else {"h_codes": {}, "p_codes": {}}
+        )
+
+    @staticmethod
+    def _translate_code_list(
+        codes: list[str],
+        table: dict[str, str],
+        sep: str = "：",
+        joiner: str = "",
+    ) -> list[str]:
+        out: list[str] = []
+        for code in codes:
+            raw = code.strip()
+            if not raw:
+                continue
+            desc = table.get(raw) or table.get(raw.upper())
+            if not desc and "+" in raw:
+                parts = [p.strip() for p in raw.split("+") if p.strip()]
+                translated = [table.get(p) or table.get(p.upper()) for p in parts]
+                if all(translated):
+                    desc = joiner.join(t for t in translated if t)
+            if not desc and len(raw) > 4 and raw[:4].upper() in table:
+                desc = table[raw[:4].upper()]
+            out.append(f"{raw}{sep}{desc}" if desc else raw)
+        return out
 
     def _svg_data_uri(self, code: str) -> Optional[str]:
         """Load exact GHS PNG pictogram (or render SVG fallback) as PNG data URI."""
@@ -89,8 +118,8 @@ class SDSGenerator:
         signal_en = sig_map.get(sds.signal_word, sds.signal_word or "None")
         h_tbl = self._hp_en.get("h_codes", {})
         p_tbl = self._hp_en.get("p_codes", {})
-        h_en = [f"{c}: {h_tbl[c]}" if c in h_tbl else c for c in sds.h_codes]
-        p_en = [f"{c}: {p_tbl[c]}" if c in p_tbl else c for c in sds.p_codes]
+        h_en = self._translate_code_list(sds.h_codes, h_tbl, sep=": ", joiner=" ")
+        p_en = self._translate_code_list(sds.p_codes, p_tbl, sep=": ", joiner=" ")
 
         defaults = SDSPayload(cas_number=sds.cas_number)
         en_defaults = {
@@ -173,9 +202,26 @@ class SDSGenerator:
                 generated_at_str=sds.generated_at.strftime("%Y-%m-%d %H:%M"),
             )
 
+        zh_updates: dict[str, Any] = {}
+        if sds.h_codes and (
+            not sds.h_statements_zh
+            or any("：" not in s and ":" not in s for s in sds.h_statements_zh)
+        ):
+            zh_updates["h_statements_zh"] = self._translate_code_list(
+                sds.h_codes, self._hp_zh.get("h_codes", {}), sep="：", joiner="；"
+            )
+        if sds.p_codes and (
+            not sds.p_statements_zh
+            or any("：" not in s and ":" not in s for s in sds.p_statements_zh)
+        ):
+            zh_updates["p_statements_zh"] = self._translate_code_list(
+                sds.p_codes, self._hp_zh.get("p_codes", {}), sep="：", joiner=""
+            )
+        zh_sds = sds.model_copy(update=zh_updates) if zh_updates else sds
+
         template = self.env.get_template("sds_16_sections.html")
         return template.render(
-            sds=sds,
+            sds=zh_sds,
             pictogram_uris=pictogram_uris,
             generated_at_str=sds.generated_at.strftime("%Y-%m-%d %H:%M"),
         )
