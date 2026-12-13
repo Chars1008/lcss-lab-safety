@@ -204,3 +204,33 @@ def test_non_flammable_biochem_reagents_allowed_in_fridge_and_freezer():
             res = engine.check_cabinet_suitability(ghs, groups, cab)
             assert res.compatible is True
             assert res.level == CompatibilityLevel.COMPATIBLE
+
+
+def test_lead_nitrate_and_potassium_permanganate_compatible():
+    from app.core.chem_resolver import ChemResolver
+
+    engine = CompatibilityEngine()
+    resolver = ChemResolver()
+    pb = resolver.resolve_offline("10099-74-8")
+    kmn = resolver.resolve_offline("7722-64-7")
+    assert pb is not None and kmn is not None
+    assert pb.reactive_groups == ["RG16"]
+
+    # Even if a legacy DB row still had stale stored RG06, CAMEO CAS map must override it
+    issue = engine.check_pair(
+        {
+            "cas_number": pb.cas_number,
+            "name_zh": pb.name_zh,
+            "reactive_groups": ["RG06", "RG16"],
+            "ghs_pictograms": pb.ghs_pictograms,
+            "sds_json": pb.sds_payload.model_dump(),
+        },
+        {
+            "cas_number": kmn.cas_number,
+            "name_zh": kmn.name_zh,
+            "reactive_groups": kmn.reactive_groups,
+            "ghs_pictograms": kmn.ghs_pictograms,
+            "sds_json": kmn.sds_payload.model_dump(),
+        },
+    )
+    assert issue.level == CompatibilityLevel.COMPATIBLE
