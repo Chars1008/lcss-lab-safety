@@ -449,6 +449,9 @@ def test_sds_view_manual_section2_editing(qtbot, tmp_path):
     win.sds_view.reload_chemicals()
     sv = win.sds_view
     sv.chem_combo.setCurrentIndex(sv.chem_combo.findData(chem_id))
+    sv.name_zh_edit.setText("濃鹽酸（自訂名）")
+    sv.name_en_edit.setText("Hydrochloric acid (Custom)")
+    sv.other_names_edit.setText("Muriatic acid; 氫氯酸")
     sv.signal_word_combo.setCurrentIndex(sv.signal_word_combo.findData("警告"))
     sv.ghs_pictograms_edit.setText("GHS07, GHS08")
     sv.hazard_classes_edit.setPlainText("急毒性物質(吞食) 第4級\n致癌物質 第2級")
@@ -458,20 +461,49 @@ def test_sds_view_manual_section2_editing(qtbot, tmp_path):
     sv._on_save_sds()
 
     assert sv._current_payload is not None
+    assert sv._current_payload.name_zh == "濃鹽酸（自訂名）"
+    assert sv._current_payload.name_en == "Hydrochloric acid (Custom)"
+    assert sv._current_payload.other_names == "Muriatic acid; 氫氯酸"
     assert sv._current_payload.signal_word == "警告"
     assert sv._current_payload.ghs_pictograms == ["GHS07", "GHS08"]
     assert sv._current_payload.h_codes == ["H302", "H351"]
     assert sv._current_payload.p_codes == ["P280", "P301+P312"]
     assert len(sv._current_payload.hazard_classifications) == 2
 
+    preview_html = sv.preview_browser.toHtml()
+    assert "濃鹽酸（自訂名）" in preview_html
+    assert "Muriatic acid; 氫氯酸" in preview_html
+
     with db.get_session() as session:
-        updated_chem = LCSSRepository(session).get_chemical_by_id(chem_id)
+        repo = LCSSRepository(session)
+        updated_chem = repo.get_chemical_by_id(chem_id)
         assert updated_chem is not None
+        assert updated_chem.name_zh == "濃鹽酸（自訂名）"
+        assert updated_chem.name_en == "Hydrochloric acid (Custom)"
         assert updated_chem.signal_word == "警告"
         assert updated_chem.ghs_pictograms == ["GHS07", "GHS08"]
         assert updated_chem.h_codes == ["H302", "H351"]
         assert updated_chem.p_codes == ["P280", "P301+P312"]
         assert updated_chem.sds_json["other_hazards"] == "自訂額外危害說明"
+        assert updated_chem.sds_json["other_names"] == "Muriatic acid; 氫氯酸"
+
+        # Editing via DatabaseView / update_chemical_fields also syncs into sds_json
+        repo.update_chemical_fields(
+            chemical_id=chem_id,
+            cas_number="7647-01-0",
+            name_zh="鹽酸（資料庫更新）",
+            name_en="HCl (DB Updated)",
+            formula="HCl",
+            smiles="Cl",
+            signal_word="危險",
+            control_level="NORMAL",
+            reactive_groups=["RG01"],
+            group_source="CAMEO_DB",
+        )
+        reloaded = repo.get_chemical_by_id(chem_id)
+        assert reloaded is not None
+        assert reloaded.sds_json["name_zh"] == "鹽酸（資料庫更新）"
+        assert reloaded.sds_json["name_en"] == "HCl (DB Updated)"
 
 
 def test_unclassified_staging_cabinet_and_cabinet_pdf_export(qtbot, tmp_path, monkeypatch):

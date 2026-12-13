@@ -130,6 +130,9 @@ class SDSView(QWidget):
         # Tab 1: Sections 1-3 (Identification, Hazards, Composition)
         self.f1 = QFormLayout()
         self.epa_no_edit = QLineEdit()
+        self.name_zh_edit = QLineEdit()
+        self.name_en_edit = QLineEdit()
+        self.other_names_edit = QLineEdit()
         self.supplier_edit = QLineEdit()
         self.recommended_use_edit = QLineEdit()
         self.signal_word_combo = QComboBox()
@@ -150,6 +153,9 @@ class SDSView(QWidget):
         self.preparer_org_edit = QLineEdit()
         self.preparer_name_edit = QLineEdit()
         self.f1.addRow("列管編號：", self.epa_no_edit)
+        self.f1.addRow("第 1 節 化學品中文名稱：", self.name_zh_edit)
+        self.f1.addRow("第 1 節 化學品英文名稱：", self.name_en_edit)
+        self.f1.addRow("第 1 節 其他名稱：", self.other_names_edit)
         self.f1.addRow("第 1 節 供應商名稱/地址：", self.supplier_edit)
         self.f1.addRow("第 1 節 建議用途：", self.recommended_use_edit)
         self.f1.addRow("第 2 節 警示語：", self.signal_word_combo)
@@ -385,7 +391,14 @@ class SDSView(QWidget):
             if chem is None:
                 return
             if chem.sds_json:
-                payload = SDSPayload(**chem.sds_json)
+                payload = SDSPayload(**chem.sds_json).model_copy(
+                    update={
+                        "cas_number": chem.cas_number,
+                        "name_zh": chem.name_zh,
+                        "name_en": chem.name_en,
+                        "formula": chem.formula or chem.sds_json.get("formula", ""),
+                    }
+                )
             else:
                 payload = self.resolver._build_sds_payload(
                     cas=chem.cas_number,
@@ -427,6 +440,12 @@ class SDSView(QWidget):
         self._update_preview_html(payload)
         disp = self.sds_gen._prepare_english_sds(payload)[0] if self._ui_lang == "en" else payload
         self.epa_no_edit.setText(disp.epa_control_no)
+        self.name_zh_edit.setText(payload.name_zh or "")
+        self.name_en_edit.setText(payload.name_en or "")
+        other_names_val = disp.other_names or ""
+        if other_names_val in ("", "－", "-") and disp.synonyms not in ("", "－", "-"):
+            other_names_val = disp.synonyms
+        self.other_names_edit.setText(other_names_val)
         self.supplier_edit.setText(disp.supplier_info)
         self.recommended_use_edit.setText(disp.recommended_use)
         sig_idx = self.signal_word_combo.findData(payload.signal_word or "無")
@@ -505,9 +524,20 @@ class SDSView(QWidget):
         p_statements_zh = self.resolver.translate_p_codes(p_codes) if p_codes else []
 
         other_hazards = self.other_hazards_edit.text().strip() or "－"
+        name_zh = self.name_zh_edit.text().strip()
+        name_en = self.name_en_edit.text().strip()
+        other_names_txt = self.other_names_edit.text().strip()
+        synonyms_txt = self.synonyms_edit.text().strip()
+        if other_names_txt in ("", "－", "-") and synonyms_txt not in ("", "－", "-"):
+            other_names_txt = synonyms_txt
+        elif synonyms_txt in ("", "－", "-") and other_names_txt not in ("", "－", "-"):
+            synonyms_txt = other_names_txt
         return self._current_payload.model_copy(
             update={
                 "epa_control_no": self.epa_no_edit.text().strip() or "－",
+                "name_zh": name_zh,
+                "name_en": name_en,
+                "other_names": other_names_txt or "－",
                 "supplier_info": self.supplier_edit.text().strip(),
                 "recommended_use": self.recommended_use_edit.text().strip(),
                 "signal_word": signal_word,
@@ -519,7 +549,7 @@ class SDSView(QWidget):
                 "p_codes": p_codes,
                 "p_statements_zh": p_statements_zh,
                 "other_hazards": other_hazards,
-                "synonyms": self.synonyms_edit.text().strip() or "－",
+                "synonyms": synonyms_txt or "－",
                 "concentration_pct": self.conc_pct_edit.text().strip() or "100%",
                 "preparer_org": self.preparer_org_edit.text().strip(),
                 "preparer_name": self.preparer_name_edit.text().strip(),
@@ -580,6 +610,8 @@ class SDSView(QWidget):
             repo = LCSSRepository(session)
             chem = repo.update_chemical_sds(self._current_chem_id, payload.model_dump(mode="json"))
             if chem is not None:
+                chem.name_zh = payload.name_zh
+                chem.name_en = payload.name_en
                 chem.signal_word = payload.signal_word or "無"
                 chem.ghs_pictograms = list(payload.ghs_pictograms or [])
                 chem.h_codes = list(payload.h_codes or [])
@@ -593,7 +625,8 @@ class SDSView(QWidget):
         self._current_payload = payload
         self.ghs_strip.set_pictograms(payload.ghs_pictograms)
         self._persist_sds_payload(payload)
-        self._update_preview_html(payload)
+        self._populate_form(payload)
+        self.reload_chemicals()
         self.status_lbl.setText(
             "Saved 16-section SDS edits to local database."
             if self._ui_lang == "en"
@@ -846,6 +879,9 @@ class SDSView(QWidget):
             self.tabs.setTabText(5, "Live Preview (with GHS)")
 
             _set_form_label(self.f1, self.epa_no_edit, "EPA Control No.:")
+            _set_form_label(self.f1, self.name_zh_edit, "Sec 1 Chemical Name (ZH):")
+            _set_form_label(self.f1, self.name_en_edit, "Sec 1 Chemical Name (EN):")
+            _set_form_label(self.f1, self.other_names_edit, "Sec 1 Other Names:")
             _set_form_label(self.f1, self.supplier_edit, "Sec 1 Supplier Name/Address:")
             _set_form_label(self.f1, self.recommended_use_edit, "Sec 1 Recommended Use:")
             _set_form_label(self.f1, self.signal_word_combo, "Sec 2 Signal Word:")
@@ -925,6 +961,9 @@ class SDSView(QWidget):
             self.tabs.setTabText(5, "即時預覽 (含 GHS 圖示)")
 
             _set_form_label(self.f1, self.epa_no_edit, "列管編號：")
+            _set_form_label(self.f1, self.name_zh_edit, "第 1 節 化學品中文名稱：")
+            _set_form_label(self.f1, self.name_en_edit, "第 1 節 化學品英文名稱：")
+            _set_form_label(self.f1, self.other_names_edit, "第 1 節 其他名稱：")
             _set_form_label(self.f1, self.supplier_edit, "第 1 節 供應商名稱/地址：")
             _set_form_label(self.f1, self.recommended_use_edit, "第 1 節 建議用途：")
             _set_form_label(self.f1, self.signal_word_combo, "第 2 節 警示語：")

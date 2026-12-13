@@ -90,6 +90,17 @@ class LCSSRepository:
             chem.control_level = data.control_level.value
             if sds_dict:
                 chem.sds_json = sds_dict
+            elif chem.sds_json:
+                synced_sds = dict(chem.sds_json)
+                synced_sds["cas_number"] = chem.cas_number
+                synced_sds["name_zh"] = chem.name_zh
+                synced_sds["name_en"] = chem.name_en
+                synced_sds["formula"] = chem.formula
+                if chem.signal_word:
+                    synced_sds["signal_word"] = chem.signal_word
+                if chem.ghs_pictograms is not None:
+                    synced_sds["ghs_pictograms"] = list(chem.ghs_pictograms)
+                chem.sds_json = synced_sds
             chem.data_source = data.data_source
         self.session.commit()
         self.session.refresh(chem)
@@ -129,6 +140,15 @@ class LCSSRepository:
         chem.control_level = control_level
         chem.reactive_groups = reactive_groups
         chem.group_source = group_source
+        if chem.sds_json:
+            synced_sds = dict(chem.sds_json)
+            synced_sds["cas_number"] = chem.cas_number
+            synced_sds["name_zh"] = chem.name_zh
+            synced_sds["name_en"] = chem.name_en
+            synced_sds["formula"] = chem.formula
+            if chem.signal_word:
+                synced_sds["signal_word"] = chem.signal_word
+            chem.sds_json = synced_sds
         self.session.commit()
         self.session.refresh(chem)
         return chem
