@@ -36,6 +36,17 @@ pytest
 
 ### 更新日程（Changelog）
 
+#### 2026-12-13
+- **多櫃位藥品清單 PDF 移至「化學品資料庫」**：支援一次勾選多個櫃位合併匯出成單一份列印用化學品清單 PDF。
+- **冰箱／冷凍庫相容性規則修正**：非易燃（無 `GHS02`）之生化試劑（如 IPTG、X-Gal、Kanamycin、4-NPB）不再因含醇／醚官能基而被誤判禁止冷藏或冷凍。
+- **支援無 CAS No. 混合物與內部管理編號**：藥品登錄支援手動建立無 CAS 編號之混合物（自動產生 `MIX-` 編號），並於 SDS 與瓶身標籤自動改顯示「內部管理編號／Internal Mgmt ID」。
+- **英文 SDS 危害分類中譯英**：自動生成之英文版 SDS 現會將第 2 節 GHS 危害分類完整轉換為標準英文敘述。
+- **Ollama 多廠牌 SDS 彙整與第 1–2 節編輯升級**：
+  - 彙整原廠 SDS 時新增全文正則擷取（`H`/`P`/`GHS` 代碼與警示語）、前後段智慧切片，並於原廠 PDF 僅含圖片圖示時自動由 H-code 與危害分類反推 `GHS01–GHS09` 象形圖。
+  - SDS 編輯器「1-3 辨識與製表」分頁新增第 1 節（中／英文品名、其他名稱）與第 2 節（警示語、GHS 圖示代碼、GHS 危害分類、H/P 代碼、其他危害）手動編輯欄位，並與藥品主檔雙向即時同步。
+- **補齊完整 GHS Rev. 9 中英文 H/P 代碼對照表**：擴充完整 `H200–H420` 與 `P101–P503`（含組合代碼自動拆解）中英文敘述，預覽與匯出 SDS 時自動補譯舊資料中之裸代碼。
+- **硝酸鉛相容性對照修正**：將硝酸鉛（`10099-74-8`）收錄至 CAMEO 對照表（`RG16` 氧化劑），解決與過錳酸鉀（`7722-64-7`）被誤判為不相容的問題。
+
 #### 2026-12-06
 - **新增左側欄位「🗄️ 化學品資料庫」分頁**：整合化學品主檔（支援篩選 0 庫存孤立主檔、編輯、永久刪除與一鍵清除）、庫存與歷史紀錄（`IN_STOCK` / `DISPOSED` 查詢與刪除）以及藥品櫃位／層架管理。
 - **設定頁面加入 GitHub 超連結**：於更新區塊新增專案首頁外部連結（`https://github.com/Chars1008/lcss-lab-safety`）。
@@ -100,6 +111,17 @@ pytest
 ```
 
 ### Changelog
+
+#### 2026-12-13
+- **Multi-Cabinet Chemical List PDF in Chemical Database**: Moved printable chemical list PDF export to the Chemical Database view with multi-cabinet selection to export multiple cabinets into one combined PDF.
+- **Refrigerator / Freezer Suitability Fix**: Prevented non-flammable (non-`GHS02`) biochemical reagents (e.g., IPTG, X-Gal, Kanamycin, 4-NPB) from triggering false flammable-in-fridge/freezer alerts.
+- **Mixture Support Without CAS No. (`MIX-` ID)**: Enabled manual registration of mixtures without a CAS number (auto-generating a `MIX-` ID) and displayed `Internal Mgmt ID` (`內部管理編號`) instead of `CAS No.` on SDSs and bottle labels for mixtures.
+- **English GHS Classification Translation**: Auto-generated English SDSs now translate Section 2 GHS Classification categories into standard English.
+- **Multi-Vendor SDS Consolidation & Section 1–2 Editor Upgrades**:
+  - Upgraded `consolidate_supplier_sds` with full-text deterministic regex extraction (`H`/`P`/`GHS` codes & signal word), head+tail slicing, and automatic `GHS01–GHS09` pictogram inference from H-codes and classifications when vendor PDFs embed pictograms only as images.
+  - Added manual editing fields in SDS Tab 1 for Section 1 (Chemical Name ZH/EN, Other Names) and Section 2 (Signal Word, GHS Pictograms, GHS Classifications, H-codes, P-codes, Other Hazards), with bidirectional synchronization between the Chemical master table and `sds_json`.
+- **Complete GHS Rev. 9 Bilingual H/P Dictionaries**: Expanded `ghs_hp_zh_tw.json` and `ghs_hp_en.json` to full `H200–H420` and `P101–P503` coverage with `+` combined-code fallback and live re-translation of legacy bare codes during SDS rendering.
+- **Lead(II) Nitrate CAMEO Mapping**: Added Lead(II) nitrate (`10099-74-8`) as `RG16` (Oxidizer) in `cameo_cas_map.json`, preventing false incompatibility with Potassium permanganate (`7722-64-7`).
 
 #### 2026-12-06
 - **New Sidebar "🗄️ Chemical Database" View**: Added a dedicated sidebar view to browse, edit, permanently delete, and purge orphaned (0-stock) Chemical master records, manage `IN_STOCK`/`DISPOSED` inventory history, and add/edit/delete storage cabinets & shelves.
