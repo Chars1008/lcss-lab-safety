@@ -404,6 +404,29 @@ def test_consolidate_multi_vendor_sds_llm():
         assert any("Skin corrosion" in c for c in merged_mix.hazard_classifications)
         assert any("Serious eye damage" in c for c in merged_mix.hazard_classifications)
 
+    # Even when vendor PDFs embed pictograms as images (no "GHS0x" text in PDF), infer from H-codes & classes
+    with respx.mock:
+        respx.post("http://localhost:11434/api/generate").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "response": json.dumps(
+                        {
+                            "signal_word": "Danger",
+                            "hazard_classifications": ["Flammable liquids, Category 2"],
+                        }
+                    )
+                },
+            )
+        )
+        inferred_mix = llm.consolidate_supplier_sds(
+            empty_base,
+            [("ImageOnlyPicts.pdf", "Section 2: Danger. H225, H314. P210.")],
+            language="en",
+        )
+        assert "GHS02" in inferred_mix.ghs_pictograms
+        assert "GHS05" in inferred_mix.ghs_pictograms
+
 
 def test_sds_view_manual_section2_editing(qtbot, tmp_path):
     from app.config import AppSettings

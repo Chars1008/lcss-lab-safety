@@ -495,6 +495,7 @@ class LocalLLMService:
             "synonyms",
             "concentration_pct",
             "signal_word",
+            "ghs_pictograms",
             "hazard_classifications",
             "other_hazards",
             "first_aid_ingestion",
@@ -535,7 +536,7 @@ class LocalLLMService:
             f"for {base_sds.name_en or base_sds.name_zh} (CAS: {base_sds.cas_number}) into ONE unified SDS.\n"
             "Rules:\n"
             f"1. Write all text values in {lang_note}.\n"
-            "2. For hazard_classifications, output a JSON array of ALL GHS hazard classification categories mentioned across all vendors (e.g. [\"Skin corrosion/irritation, Category 1\", ...]).\n"
+            "2. For hazard_classifications, output a JSON array of ALL GHS hazard classification categories mentioned across all vendors (e.g. [\"Skin corrosion/irritation, Category 1\", ...]), and for ghs_pictograms output a JSON array of GHS01-GHS09 codes (e.g. [\"GHS05\", \"GHS07\"]).\n"
             "3. When suppliers differ on hazards, PPE, exposure limits, or first-aid, choose the most protective/conservative information and reconcile physical properties.\n"
             "4. For supplier_info, list all consolidated vendor names.\n"
             "5. Output ONLY a valid JSON object containing any of these keys (omit unknown keys or use empty string):\n"
@@ -572,7 +573,7 @@ class LocalLLMService:
 
             updates: dict[str, Any] = {}
             for k in target_fields:
-                if k in ("hazard_classifications", "signal_word"):
+                if k in ("hazard_classifications", "signal_word", "ghs_pictograms"):
                     continue
                 val = parsed.get(k)
                 if isinstance(val, str) and val.strip() and val.strip() not in ("N/A", "Unknown", "－"):
@@ -587,16 +588,22 @@ class LocalLLMService:
             if merged_signal:
                 updates["signal_word"] = merged_signal
 
-            # Merge deterministic H/P/GHS codes
+            # Merge deterministic H/P/GHS codes + LLM pictograms
+            llm_ghs = parsed.get("ghs_pictograms")
+            if isinstance(llm_ghs, list):
+                for g in llm_ghs:
+                    for m in ghs_pat.findall(str(g)):
+                        merged_ghs.add(m.upper())
+            elif isinstance(llm_ghs, str):
+                for m in ghs_pat.findall(llm_ghs):
+                    merged_ghs.add(m.upper())
+
             sorted_h = sorted(merged_h)
             sorted_p = sorted(merged_p)
-            sorted_ghs = sorted(merged_ghs)
             if sorted_h:
                 updates["h_codes"] = sorted_h
             if sorted_p:
                 updates["p_codes"] = sorted_p
-            if sorted_ghs:
-                updates["ghs_pictograms"] = sorted_ghs
 
             # Merge hazard classifications (LLM list + inferred from H-codes)
             from app.core.chem_resolver import ChemResolver
@@ -625,6 +632,13 @@ class LocalLLMService:
             if merged_classes:
                 updates["hazard_classifications"] = merged_classes
                 updates["hazard_classification_zh"] = "；".join(merged_classes)
+
+            # Infer GHS01-GHS09 pictograms from H-codes & classifications when PDF only embeds images
+            for inf_ghs in resolver.infer_ghs_pictograms(sorted_h, merged_classes):
+                merged_ghs.add(inf_ghs)
+            sorted_ghs = sorted(merged_ghs)
+            if sorted_ghs:
+                updates["ghs_pictograms"] = sorted_ghs
 
             if not updates:
                 return base_sds

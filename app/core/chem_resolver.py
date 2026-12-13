@@ -219,6 +219,65 @@ class ChemResolver:
                 classes.append(label)
         return classes
 
+    def infer_ghs_pictograms(
+        self,
+        h_codes: list[str],
+        hazard_classifications: Optional[list[str]] = None,
+    ) -> list[str]:
+        """Infer GHS01-GHS09 pictogram codes from H-codes (with GHS precedence) and classifications."""
+        picts: set[str] = set()
+        prefixes = {c.strip().upper()[:4] for c in (h_codes or []) if c and len(c.strip()) >= 4}
+
+        if prefixes & {"H200", "H201", "H202", "H203", "H204", "H205", "H240", "H241"}:
+            picts.add("GHS01")
+        if prefixes & {
+            "H220", "H221", "H222", "H223", "H224", "H225", "H226", "H228",
+            "H230", "H231", "H232", "H241", "H242", "H250", "H251", "H252", "H260", "H261",
+        }:
+            picts.add("GHS02")
+        if prefixes & {"H270", "H271", "H272"}:
+            picts.add("GHS03")
+        if prefixes & {"H280", "H281"}:
+            picts.add("GHS04")
+        if prefixes & {"H290", "H314", "H318"}:
+            picts.add("GHS05")
+        if prefixes & {"H300", "H301", "H310", "H311", "H330", "H331"}:
+            picts.add("GHS06")
+        if prefixes & {"H304", "H334", "H340", "H341", "H350", "H351", "H360", "H361", "H370", "H371", "H372", "H373"}:
+            picts.add("GHS08")
+        if prefixes & {"H400", "H410", "H411"}:
+            picts.add("GHS09")
+
+        # GHS07 (Exclamation mark) with standard GHS precedence rules
+        if prefixes & {"H317", "H335", "H336"}:
+            picts.add("GHS07")
+        if (prefixes & {"H302", "H312", "H332"}) and "GHS06" not in picts:
+            picts.add("GHS07")
+        if (prefixes & {"H315", "H319"}) and "GHS05" not in picts:
+            picts.add("GHS07")
+
+        # Fallback keyword inference from hazard classification strings if H-codes are absent
+        cls_blob = " ".join(hazard_classifications or []).lower()
+        if cls_blob:
+            kw_map = [
+                ("GHS01", ("explos", "爆炸")),
+                ("GHS02", ("flammab", "pyrophoric", "self-heating", "易燃", "自燃", "發火")),
+                ("GHS03", ("oxidiz", "氧化")),
+                ("GHS04", ("gases under pressure", "compressed gas", "高壓氣體", "加壓氣體")),
+                ("GHS05", ("corros", "serious eye damage", "腐蝕", "嚴重損傷眼睛")),
+                ("GHS06", ("acute toxicity, category 1", "acute toxicity, category 2", "acute toxicity, category 3", "急毒性物質第1級", "急毒性物質第2級", "急毒性物質第3級", "急毒性物質(吞食) 第1", "急毒性物質(吞食) 第2", "急毒性物質(吞食) 第3")),
+                ("GHS08", ("carcinogen", "mutagen", "reproduct", "aspiration", "specific target organ", "respiratory sensit", "致癌", "致突變", "生殖毒性", "特定標的器官", "呼吸道過敏", "吸入性危害")),
+                ("GHS09", ("aquatic", "hazardous to the aquatic", "水環境之危害")),
+            ]
+            for ghs_code, kws in kw_map:
+                if any(kw in cls_blob for kw in kws):
+                    picts.add(ghs_code)
+            if any(kw in cls_blob for kw in ("skin irritation", "eye irritation", "skin sensit", "acute toxicity, category 4", "刺激", "皮膚過敏", "急毒性物質第4級")):
+                if "GHS05" not in picts and "GHS06" not in picts:
+                    picts.add("GHS07")
+
+        return sorted(picts)
+
     def _derive_section_10_from_groups(
         self, reactive_groups: list[str], language: str = "zh-TW"
     ) -> tuple[str, str]:
