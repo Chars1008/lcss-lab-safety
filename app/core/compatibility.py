@@ -276,9 +276,7 @@ class CompatibilityEngine:
     ) -> CabinetCheckResult:
         """Check whether a chemical is suitable for a target cabinet type."""
         ctype = cabinet_type.value if isinstance(cabinet_type, CabinetType) else cabinet_type
-        is_flammable = "GHS02" in ghs_pictograms or any(
-            g in reactive_groups for g in ("RG04", "RG11", "RG12", "RG14", "RG15")
-        )
+        is_flammable = "GHS02" in ghs_pictograms
         is_corrosive = "GHS05" in ghs_pictograms or any(
             g in reactive_groups for g in ("RG01", "RG02", "RG03", "RG08")
         )

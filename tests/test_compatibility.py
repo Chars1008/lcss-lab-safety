@@ -189,3 +189,18 @@ def test_chloramphenicol_compatible_with_mes_erythromycin_coomassie():
             },
         )
         assert issue.level == CompatibilityLevel.COMPATIBLE
+
+
+def test_non_flammable_biochem_reagents_allowed_in_fridge_and_freezer():
+    engine = CompatibilityEngine()
+    # IPTG (RG04, RG12), X-Gal (RG04, RG12), Kanamycin (RG04, RG12, RG06), 4-NPB (RG11, RG12)
+    cases = [
+        (["GHS07"], ["RG04", "RG12"]),
+        (["GHS08", "GHS09"], ["RG04", "RG12", "RG06"]),
+        (["GHS07"], ["RG11", "RG12"]),
+    ]
+    for ghs, groups in cases:
+        for cab in (CabinetType.FRIDGE_4C, CabinetType.FREEZER_M20):
+            res = engine.check_cabinet_suitability(ghs, groups, cab)
+            assert res.compatible is True
+            assert res.level == CompatibilityLevel.COMPATIBLE
