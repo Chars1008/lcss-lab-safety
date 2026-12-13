@@ -8,7 +8,7 @@ import io
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 import qrcode
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -129,10 +129,26 @@ class SDSGenerator:
             "preparer_org": "GEMS Laboratory Chemical Safety System (GLCSS)",
             "preparer_name": "System Auto-Compiled",
         }
-        updates: dict[str, str] = {}
+        updates: dict[str, Any] = {}
         for field_name, en_val in en_defaults.items():
             if getattr(sds, field_name) == getattr(defaults, field_name):
                 updates[field_name] = en_val
+
+        from app.core.chem_resolver import H_CLASSIFICATION_MAP_EN, ZH_TO_EN_CLASSIFICATION
+
+        en_classes: list[str] = []
+        for cls in sds.hazard_classifications:
+            mapped = ZH_TO_EN_CLASSIFICATION.get(cls, cls)
+            if mapped and mapped not in en_classes:
+                en_classes.append(mapped)
+        if not en_classes and sds.h_codes:
+            for code in sds.h_codes:
+                mapped = H_CLASSIFICATION_MAP_EN.get(code)
+                if mapped and mapped not in en_classes:
+                    en_classes.append(mapped)
+        if en_classes:
+            updates["hazard_classifications"] = en_classes
+
         en_sds = sds.model_copy(update=updates) if updates else sds
         return en_sds, signal_en, h_en, p_en
 

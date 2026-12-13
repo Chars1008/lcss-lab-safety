@@ -573,3 +573,8 @@ def test_manual_mixture_without_cas_number(qtbot, tmp_path, monkeypatch):
     assert "內部管理編號" in html_zh
     assert "化學文摘社登記號碼 (CAS No.)" not in html_zh
     assert "Internal Management ID" in html_en
+
+    hcl_sds = ChemResolver().resolve_offline("7647-01-0").sds_payload
+    hcl_en_html = gen.render_sds_html(hcl_sds, language="en")
+    assert "Skin corrosion/irritation, Category 1" in hcl_en_html
+    assert "腐蝕／刺激皮膚物質第 1 級" not in hcl_en_html

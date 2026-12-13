@@ -71,6 +71,53 @@ H_CLASSIFICATION_MAP: dict[str, str] = {
     "H411": "水環境之危害物質（慢毒性）第 2 級",
 }
 
+H_CLASSIFICATION_MAP_EN: dict[str, str] = {
+    "H224": "Flammable liquids, Category 1",
+    "H225": "Flammable liquids, Category 2",
+    "H226": "Flammable liquids, Category 3",
+    "H228": "Flammable solids, Category 1/2",
+    "H260": "Substances and mixtures which, in contact with water, emit flammable gases, Category 1",
+    "H271": "Oxidizing liquids/solids, Category 1",
+    "H272": "Oxidizing liquids/solids, Category 2/3",
+    "H290": "Corrosive to metals, Category 1",
+    "H300": "Acute toxicity, Oral, Category 1/2",
+    "H301": "Acute toxicity, Oral, Category 3",
+    "H302": "Acute toxicity, Oral, Category 4",
+    "H304": "Aspiration hazard, Category 1",
+    "H310": "Acute toxicity, Dermal, Category 1/2",
+    "H311": "Acute toxicity, Dermal, Category 3",
+    "H312": "Acute toxicity, Dermal, Category 4",
+    "H314": "Skin corrosion/irritation, Category 1",
+    "H315": "Skin corrosion/irritation, Category 2",
+    "H317": "Skin sensitization, Category 1",
+    "H318": "Serious eye damage/eye irritation, Category 1",
+    "H319": "Serious eye damage/eye irritation, Category 2A",
+    "H330": "Acute toxicity, Inhalation, Category 1/2",
+    "H331": "Acute toxicity, Inhalation, Category 3",
+    "H332": "Acute toxicity, Inhalation, Category 4",
+    "H334": "Respiratory sensitization, Category 1",
+    "H335": "Specific target organ toxicity - Single exposure, Category 3 (Respiratory tract irritation)",
+    "H336": "Specific target organ toxicity - Single exposure, Category 3 (Narcotic effects)",
+    "H340": "Germ cell mutagenicity, Category 1",
+    "H341": "Germ cell mutagenicity, Category 2",
+    "H350": "Carcinogenicity, Category 1",
+    "H351": "Carcinogenicity, Category 2",
+    "H361d": "Reproductive toxicity, Category 2 (Developmental)",
+    "H361f": "Reproductive toxicity, Category 2 (Fertility)",
+    "H370": "Specific target organ toxicity - Single exposure, Category 1",
+    "H372": "Specific target organ toxicity - Repeated exposure, Category 1",
+    "H373": "Specific target organ toxicity - Repeated exposure, Category 2",
+    "H400": "Hazardous to the aquatic environment, Acute, Category 1",
+    "H410": "Hazardous to the aquatic environment, Chronic, Category 1",
+    "H411": "Hazardous to the aquatic environment, Chronic, Category 2",
+}
+
+ZH_TO_EN_CLASSIFICATION: dict[str, str] = {
+    zh: H_CLASSIFICATION_MAP_EN[code]
+    for code, zh in H_CLASSIFICATION_MAP.items()
+    if code in H_CLASSIFICATION_MAP_EN
+}
+
 
 class ChemResolver:
     """Deterministic chemical metadata & GHS resolver with offline fallback."""
@@ -162,11 +209,12 @@ class ChemResolver:
 
         return matches
 
-    def infer_hazard_classifications(self, h_codes: list[str]) -> list[str]:
-        """Derive Taiwanese GHS hazard classifications from H-codes."""
+    def infer_hazard_classifications(self, h_codes: list[str], language: str = "zh-TW") -> list[str]:
+        """Derive GHS hazard classifications from H-codes."""
+        tbl = H_CLASSIFICATION_MAP_EN if language == "en" else H_CLASSIFICATION_MAP
         classes: list[str] = []
         for code in h_codes:
-            label = H_CLASSIFICATION_MAP.get(code)
+            label = tbl.get(code)
             if label and label not in classes:
                 classes.append(label)
         return classes
