@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import re
 from typing import Callable, Optional
+import uuid
 
 from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtWidgets import (
@@ -153,6 +154,7 @@ class InventoryView(QWidget):
 
         self.edit_form = QFormLayout()
         self.edit_cas = QLineEdit()
+        self.edit_cas.setPlaceholderText("選填，混合物可留空（自動產生 MIX 編號）")
         self.edit_name_zh = QLineEdit()
         self.edit_name_en = QLineEdit()
         self.edit_formula = QLineEdit()
@@ -167,7 +169,7 @@ class InventoryView(QWidget):
             self.edit_control.addItem(cl.value, cl.value)
         self.location_combo = QComboBox()
 
-        self.edit_form.addRow("CAS No.*：", self.edit_cas)
+        self.edit_form.addRow("CAS No.：", self.edit_cas)
         self.edit_form.addRow("中文品名：", self.edit_name_zh)
         self.edit_form.addRow("英文品名：", self.edit_name_en)
         self.edit_form.addRow("分子式：", self.edit_formula)
@@ -384,15 +386,21 @@ class InventoryView(QWidget):
         self.ghs_strip.set_pictograms(selected)
 
     def _collect_edited_chemical(self) -> Optional[ResolvedChemical]:
-        cas = self.edit_cas.text().strip()
-        if not cas:
-            QMessageBox.warning(self, "欄位缺漏", "請輸入 CAS No.。")
-            return None
         name_zh = self.edit_name_zh.text().strip()
         name_en = self.edit_name_en.text().strip()
         if not name_zh and not name_en:
-            QMessageBox.warning(self, "欄位缺漏", "請至少輸入中文或英文品名。")
+            if self._ui_lang == "en":
+                QMessageBox.warning(self, "Missing Field", "Please enter at least a Chinese or English name.")
+            else:
+                QMessageBox.warning(self, "欄位缺漏", "請至少輸入中文或英文品名。")
             return None
+        cas = self.edit_cas.text().strip()
+        if not cas:
+            if self._current_resolved and self._current_resolved.cas_number.startswith("MIX-"):
+                cas = self._current_resolved.cas_number
+            else:
+                cas = f"MIX-{uuid.uuid4().hex[:8].upper()}"
+            self.edit_cas.setText(cas)
         signal = self.edit_signal.currentData() or "無"
         picts = [code for code, chk in self.ghs_checks.items() if chk.isChecked()]
         ctrl = ControlLevel(self.edit_control.currentData() or ControlLevel.NORMAL.value)
@@ -647,7 +655,8 @@ class InventoryView(QWidget):
             self.resolve_btn.setText("Resolve")
             if "可直接手動輸入" in self.resolved_lbl.text() or "手動新增模式" in self.resolved_lbl.text():
                 self.resolved_lbl.setText("Fill in fields below manually, or resolve by CAS/name.")
-            _set_form_label(self.edit_form, self.edit_cas, "CAS No.*:")
+            _set_form_label(self.edit_form, self.edit_cas, "CAS No. (Optional):")
+            self.edit_cas.setPlaceholderText("Optional; leave blank for mixtures (auto MIX-ID)")
             _set_form_label(self.edit_form, self.edit_name_zh, "Name (ZH):")
             _set_form_label(self.edit_form, self.edit_name_en, "Name (EN):")
             _set_form_label(self.edit_form, self.edit_formula, "Formula:")
@@ -680,7 +689,8 @@ class InventoryView(QWidget):
             self.resolve_btn.setText("線上／離線解析")
             if "Fill in fields" in self.resolved_lbl.text():
                 self.resolved_lbl.setText("可直接手動輸入下方欄位，或輸入 CAS/品名自動解析帶入。")
-            _set_form_label(self.edit_form, self.edit_cas, "CAS No.*：")
+            _set_form_label(self.edit_form, self.edit_cas, "CAS No.：")
+            self.edit_cas.setPlaceholderText("選填，混合物可留空（自動產生 MIX 編號）")
             _set_form_label(self.edit_form, self.edit_name_zh, "中文品名：")
             _set_form_label(self.edit_form, self.edit_name_en, "英文品名：")
             _set_form_label(self.edit_form, self.edit_formula, "分子式：")

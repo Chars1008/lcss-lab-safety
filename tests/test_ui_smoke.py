@@ -534,3 +534,32 @@ def test_database_browser_dialog_edit_and_delete(qtbot, tmp_path, monkeypatch):
     dv.loc_table.selectRow(0)
     dv._on_delete_location()
     assert dv.loc_table.rowCount() == 2
+
+
+def test_manual_mixture_without_cas_number(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(AppSettings, "save", lambda self, path=None: tmp_path / "settings.json")
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: QMessageBox.StandardButton.Ok)
+
+    settings = AppSettings(initialized=True, db_path=str(tmp_path / "mix.db"))
+    db = init_db(settings.db_path)
+    win = MainWindow(db, settings)
+    qtbot.addWidget(win)
+
+    iv = win.inventory_view
+    iv._clear_form()
+    iv.edit_cas.clear()
+    iv.edit_name_zh.setText("細胞裂解緩衝液 (混合試劑)")
+    iv.edit_name_en.setText("RIPA Lysis Buffer")
+    iv.ghs_checks["GHS07"].setChecked(True)
+    iv._on_register_placement()
+
+    assert iv.table.rowCount() == 1
+    generated_cas = iv.edit_cas.text().strip()
+    assert generated_cas.startswith("MIX-")
+    with db.get_session() as session:
+        chems = LCSSRepository(session).search_chemicals("RIPA")
+        assert len(chems) == 1
+        assert chems[0].cas_number == generated_cas
+        assert chems[0].ghs_pictograms == ["GHS07"]

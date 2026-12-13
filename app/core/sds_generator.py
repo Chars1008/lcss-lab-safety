@@ -180,9 +180,10 @@ class SDSGenerator:
         pictogram_uris = [
             uri for code in label.ghs_pictograms if (uri := self._svg_data_uri(code)) is not None
         ]
+        cas_clean = label.cas_number.strip()
         qr_payload = (
-            f"https://pubchem.ncbi.nlm.nih.gov/#query={label.cas_number.strip()}"
-            if label.cas_number.strip()
+            f"https://pubchem.ncbi.nlm.nih.gov/#query={cas_clean}"
+            if cas_clean and not cas_clean.startswith("MIX-")
             else f"GLCSS:{label.barcode}"
         )
         qr_uri = self._qr_data_uri(qr_payload)
